@@ -23,7 +23,7 @@ class SelectedBackgroundDesktop:
         return Observation(executable=executable, window_title="Approved Notepad",
                            process_id=99, process_started_at=1.5,
                            window_handle=1234,
-                           elements=[UIElement(automation_id="Save", name="Save")])
+                           elements=[UIElement(automation_id="Save", name="Save", enabled=self.invoked == 0)])
 
     def activate_window(self, expected):
         assert expected.window_handle == 1234
@@ -48,7 +48,7 @@ class Planner:
         assert observation.window_handle == 1234
         return Plan(objective=goal, explanation="Reviewed scoped UIA action",
                     actions=[Action(kind="ui.click", automation_id="Save",
-                                    expected=Expectation(automation_id="Save", property="exists"))])
+                                    expected=Expectation(automation_id="Save", property="enabled", value=False))])
 
 
 @pytest.mark.asyncio

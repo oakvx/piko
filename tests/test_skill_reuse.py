@@ -20,7 +20,7 @@ def sample_plan():
         actions=[Action(
             kind="ui.click",
             automation_id="Save",
-            expected=Expectation(automation_id="Save", property="exists"),
+            expected=Expectation(automation_id="Save", property="enabled", value=False),
         )],
     )
 
@@ -32,7 +32,7 @@ class Screen:
     def observe(self, include_image=False):
         return Observation(
             window_title="Demo", process_id=21, executable=self.application,
-            elements=[UIElement(automation_id="Save", control_type="Button")],
+            elements=[UIElement(automation_id="Save", control_type="Button", enabled=self.executions == 0)],
         )
     def execute(self, action):
         self.executions += 1
