@@ -126,13 +126,13 @@ export class PikoClient {
       `/windows?executable=${encodeURIComponent(executable)}`);
   }
   createSession(objective: string, executable: string,
-    target?: { window_handle: number; process_id: number; process_started_at: number }) {
+    target?: { window_handle: number; process_id: number; process_started_at: number }, adaptive = false) {
     return this.request<Session>('/sessions', {
       method: 'POST', body: JSON.stringify({
         objective, executable, target_window_handle: target?.window_handle ?? null,
         target_process_id: target?.process_id ?? null,
         target_process_started_at: target?.process_started_at ?? null,
-        allow_activate: target !== undefined,
+        allow_activate: target !== undefined, adaptive,
       }),
     });
   }
@@ -162,7 +162,7 @@ export class PikoClient {
     }
     throw new Error('Il modello locale sta impiegando troppo tempo. La pianificazione potrebbe essere ancora in corso: controlla la sessione prima di riprovare.');
   }
-  execute(id: string) { return this.request(`/sessions/${id}/execute`, { method: 'POST' }); }
+  execute(id: string, revision?: number) { return this.request(`/sessions/${id}/execute`, { method: 'POST', ...(revision === undefined ? {} : { body: JSON.stringify({ route_revision: revision }) }) }); }
   pause(id: string) { return this.request(`/sessions/${id}/pause`, { method: 'POST' }); }
   resume(id: string) { return this.request(`/sessions/${id}/resume`, { method: 'POST' }); }
   stop(id: string) { return this.request(`/sessions/${id}/stop`, { method: 'POST' }); }

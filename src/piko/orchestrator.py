@@ -14,6 +14,7 @@ from piko.state import InvalidTransition, transition
 from piko.verification import verify_transition
 
 logger = logging.getLogger(__name__)
+MAX_ADAPTIVE_ROUTES = 8
 
 
 class Planner(Protocol):
@@ -54,7 +55,7 @@ class Agent:
                target_window_handle: int | None = None,
                target_process_id: int | None = None,
                target_process_started_at: float | None = None,
-               allow_activate: bool = False) -> Session:
+               allow_activate: bool = False, adaptive: bool = False) -> Session:
         if not objective.strip() or not app_executable.lower().endswith(".exe"):
             raise ValueError("Objective and .exe application name are required")
         if "/" in app_executable or "\\" in app_executable:
@@ -65,7 +66,7 @@ class Agent:
                           target_window_handle=target_window_handle,
                           target_process_id=target_process_id,
                           target_process_started_at=target_process_started_at,
-                          allow_activate=allow_activate)
+                          allow_activate=allow_activate, adaptive=adaptive)
         self.sessions[session.id] = session
         self.memory.save(session)
         self._cancel[session.id] = asyncio.Event()
@@ -125,7 +126,16 @@ class Agent:
             # are optional and must always remain window-scoped.
             summary = await vision(observation) if vision and observation.image_base64 else None
             session = self._state(session, SessionState.PLANNING)
+            if session.adaptive:
+                self._approved_windows[session.id] = (
+                    observation.window_handle, observation.process_id,
+                    observation.process_started_at,
+                )
+                return await self._adaptive_review(session, observation, reason="initial",
+                                                   scene_summary=summary)
             plan = await self.planner.plan(session.objective, observation, summary)
+            if any(a.expected.property == "structure_changed" for a in plan.actions):
+                raise ValueError("Navigation checkpoints require adaptive mode")
             # Model cannot request UI controls not observed at planning time.
             known = {el.automation_id for el in observation.elements if not el.is_password}
             for action in plan.actions:
@@ -147,6 +157,62 @@ class Agent:
             self._state(session, SessionState.FAILED)
             raise
 
+    async def _adaptive_review(self, session: Session, observation: Observation, *,
+                               reason: str, scene_summary: str | None = None) -> Session:
+        """Compose one new reviewable step; never dispatch or expand a grant."""
+        if self._cancel[session.id].is_set():
+            return self._state(session, SessionState.CANCELLED)
+        if session.route_revision >= MAX_ADAPTIVE_ROUTES:
+            raise RuntimeError("Adaptive route limit reached; start a fresh reviewed session")
+        self.permissions.check_observe(session.app_executable, session.id)
+        planner = getattr(self.planner, "plan_step", None)
+        if not callable(planner):
+            raise RuntimeError("Selected planner does not support adaptive routes")
+        plan, more = await asyncio.wait_for(
+            planner(session.objective, observation, scene_summary,
+                    verified_steps=session.verified_total, reason=reason), timeout=180)
+        if self._cancel[session.id].is_set():
+            return self._state(session, SessionState.CANCELLED)
+        # Revalidate typed output independently, then re-observe the pinned
+        # window after inference. No new window/app is implicitly authorized.
+        plan = Plan.model_validate(plan.model_dump())
+        if plan.objective != session.objective or len(plan.actions) != 1 or type(more) is not bool:
+            raise ValueError("Invalid adaptive step")
+        fresh = await asyncio.to_thread(self._observation, session)
+        if self._cancel[session.id].is_set():
+            return self._state(session, SessionState.CANCELLED)
+        action = plan.actions[0]
+        self.permissions.check(fresh.executable, session.id, action)
+        def unique_target(snapshot: Observation, key: str) -> bool:
+            return sum(e.automation_id == key and not e.is_password
+                       for e in snapshot.elements) == 1
+        if action.automation_id and not all(unique_target(x, action.automation_id)
+                                            for x in (observation, fresh)):
+            raise ValueError("Adaptive action selector is absent or ambiguous")
+        expected = action.expected
+        if expected.property == "structure_changed":
+            if not more or action.kind != ActionKind.CLICK:
+                raise ValueError("A structural checkpoint is only an intermediate navigation click")
+        elif expected.property == "window_title_changed":
+            if (expected.automation_id != "@window" or more
+                    or not getattr(self.planner, "can_compile_without_vision", lambda *_: False)(
+                        session.objective, session.app_executable)
+                    or action.kind != ActionKind.HOTKEY
+                    or [key.casefold() for key in action.keys] != ["ctrl", "w"]
+                    or expected.value != observation.window_title
+                    or expected.value != fresh.window_title):
+                raise ValueError("Unsupported or stale adaptive title check")
+        elif not all(unique_target(x, expected.automation_id) for x in (observation, fresh)):
+            raise ValueError("Adaptive verification selector is absent or ambiguous")
+        session = session.model_copy(update={
+            "plan": plan, "next_action": 0, "route_continues": more,
+            "route_revision": session.route_revision + 1, "error": None,
+        })
+        self.sessions[session.id] = session
+        self.memory.write_event(Event(type="route.review_required", session_id=session.id,
+                                      payload={"revision": session.route_revision, "reason": reason}))
+        return self._state(session, SessionState.WAITING_FOR_USER)
+
     async def prepare_from_plan(self, session_id: str, plan: Plan) -> Session:
         """Review an existing typed Skill plan without trusting it as executable."""
         session = self.sessions[session_id]
@@ -156,6 +222,8 @@ class Agent:
         try:
             observed = await asyncio.to_thread(self._observation, session)
             session = self._state(session, SessionState.ANALYZING)
+            if session.adaptive or any(a.expected.property == "structure_changed" for a in plan.actions):
+                raise ValueError("Saved Skills cannot use adaptive navigation checkpoints")
             # A saved Skill, like LLM output, is untrusted. Check grants and
             # every currently targeted UIA element before user review.
             known = {e.automation_id for e in observed.elements if not e.is_password}
@@ -177,10 +245,13 @@ class Agent:
             self._state(session, SessionState.FAILED)
             raise
 
-    async def run(self, session_id: str) -> Session:
+    async def run(self, session_id: str, *, expected_revision: int | None = None) -> Session:
         session = self.sessions[session_id]
         if session.state not in {SessionState.WAITING_FOR_USER, SessionState.PAUSED} or not session.plan:
             raise InvalidTransition("A reviewed plan or paused session is required")
+        if (session.adaptive and session.state == SessionState.WAITING_FOR_USER
+                and expected_revision != session.route_revision):
+            raise InvalidTransition("Approve the current adaptive route revision")
         if session.id not in self._approved_windows:
             raise InvalidTransition("A fresh, window-bound review is required")
         if self._active_lock.locked():
@@ -193,6 +264,7 @@ class Agent:
             # Only typed action identity/phase enters the persisted evidence
             # ledger. Never write text inputs, screen content or model plans.
             action_context: tuple[str, int, str] | None = None
+            revision = {"revision": session.route_revision} if session.adaptive else {}
             try:
                 if session.allow_activate:
                     activate = getattr(self.desktop, "activate_window", None)
@@ -217,9 +289,23 @@ class Agent:
                     if action.automation_id and action.automation_id not in {
                         el.automation_id for el in before.elements if not el.is_password
                     }:
+                        if session.adaptive:
+                            # No input was dispatched: safe to offer a replacement.
+                            # Dispatch/verification failures below remain terminal.
+                            action_context = None
+                            session = self._state(session, SessionState.PLANNING)
+                            return await self._adaptive_review(session, before, reason="target_missing")
                         raise RuntimeError(f"UI target disappeared before action {index + 1}")
+                    if self._cancel[session.id].is_set():
+                        return self._state(session, SessionState.CANCELLED)
+                    if self._pause[session.id].is_set():
+                        return self._state(session, SessionState.PAUSED)
+                    if action.expected.property == "structure_changed" and (
+                            not session.adaptive or not session.route_continues
+                            or action.kind != ActionKind.CLICK):
+                        raise ValueError("Navigation checkpoint outside reviewed adaptive route")
                     self.memory.write_event(Event(type="action.requested", session_id=session.id,
-                                                  payload={"action": action.kind.value, "index": index}))
+                                                  payload={"action": action.kind.value, "index": index, **revision}))
                     action_context = (action.kind.value, index, "dispatch")
                     # Cancelling wait_for(to_thread(...)) does NOT stop the native
                     # Windows operation. Retain input ownership until the worker
@@ -244,7 +330,7 @@ class Agent:
                             pass
                         raise
                     self.memory.write_event(Event(type="action.executed", session_id=session.id,
-                                                  payload={"action": action.kind.value, "index": index}))
+                                                  payload={"action": action.kind.value, "index": index, **revision}))
                     session = self._state(session, SessionState.VERIFYING)
                     action_context = (action.kind.value, index, "verification")
                     deadline = asyncio.get_running_loop().time() + action.timeout_seconds
@@ -260,24 +346,33 @@ class Agent:
                             break
                         await asyncio.sleep(0.15)
                     self.memory.write_event(Event(type="verification.completed", session_id=session.id,
-                                                  payload={"index": index, "verified": ok}))
+                                                  payload={"index": index, "verified": ok, **revision}))
                     if not ok:
                         raise RuntimeError(f"Action {index + 1} not verified: {reason}")
-                    session = session.model_copy(update={"next_action": index + 1})
+                    session = session.model_copy(update={"next_action": index + 1,
+                        "verified_total": session.verified_total + 1 if session.adaptive else 0})
                     self.sessions[session.id] = session
                     self.memory.save(session)
                     self.memory.write_event(Event(type="action.verified", session_id=session.id,
-                                                  payload={"action": action.kind.value, "index": index}))
+                                                  payload={"action": action.kind.value, "index": index, **revision}))
                     action_context = None
                     if index + 1 < len(session.plan.actions):
                         session = self._state(session, SessionState.EXECUTING)
+                if self._cancel[session.id].is_set():
+                    return self._state(session, SessionState.CANCELLED)
+                if session.adaptive and session.route_continues:
+                    session = self._state(session, SessionState.PLANNING)
+                    fresh = await asyncio.to_thread(self._observation, session)
+                    return await self._adaptive_review(session, fresh, reason="step_verified")
                 return self._state(session, SessionState.COMPLETED)
             except Exception as exc:
+                if self._cancel[session.id].is_set():
+                    return self._state(session, SessionState.CANCELLED)
                 if action_context is not None:
                     kind, index, phase = action_context
                     self.memory.write_event(Event(type="action.failed", session_id=session.id,
                                                   payload={"action": kind, "index": index,
-                                                           "phase": phase, "reason": type(exc).__name__}))
+                                                           "phase": phase, "reason": type(exc).__name__, **revision}))
                 session = session.model_copy(update={"error": str(exc)})
                 self.sessions[session.id] = session
                 self.memory.write_event(Event(type="agent.error", session_id=session.id,

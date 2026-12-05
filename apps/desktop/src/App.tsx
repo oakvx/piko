@@ -61,8 +61,9 @@ function actionLabel(kind: string) {
 
 function TraceCard({ item, index, session, events, focused, onFocus, frameAvailable }: { item: NonNullable<Session['plan']>['actions'][number]; index: number; session: Session; events: AgentEvent[]; focused: boolean; onFocus: (id: string) => void; frameAvailable: boolean }) {
   const verified = index < session.next_action;
-  const attempt = events.some((event) => event.type === 'action.requested' && event.payload.index === index);
-  const verifiedEvent = [...events].reverse().find((event) => event.type === 'verification.completed' && event.payload.index === index);
+  const currentEvents = session.adaptive ? events.filter(event => event.payload.revision === session.route_revision) : events;
+  const attempt = currentEvents.some((event) => event.type === 'action.requested' && event.payload.index === index);
+  const verifiedEvent = [...currentEvents].reverse().find((event) => event.type === 'verification.completed' && event.payload.index === index);
   const failed = verifiedEvent?.payload.verified === false;
   const active = !verified && !failed && attempt && ['executing', 'verifying'].includes(session.state);
   return (
@@ -149,8 +150,12 @@ export default function App() {
   const [pickerFetching, setPickerFetching] = useState(false);
   const [pickingWindow, setPickingWindow] = useState(false);
   const [consent, setConsent] = useState(false);
-  const [reviewed, setReviewed] = useState(false);
+  const [adaptive, setAdaptive] = useState(false);
+  const [reviewedRoute, setReviewedRoute] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
+  const reviewKey = session?.state === 'waiting_for_user' ? `${session.id}:${session.route_revision ?? 0}` : null;
+  const reviewed = reviewKey !== null && reviewedRoute === reviewKey;
+  const setReviewed = (value: boolean) => setReviewedRoute(value ? reviewKey : null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [frame, setFrame] = useState<Observation | null>(null);
@@ -480,7 +485,7 @@ export default function App() {
         setSelectedTarget(null); setConsent(false);
         throw new Error('La finestra selezionata è cambiata o è stata chiusa. Sceglila di nuovo.');
       }
-      const created = await client.createSession(objective.trim(), verified.executable, verified);
+      const created = await client.createSession(objective.trim(), verified.executable, verified, adaptive);
       setSession(created);
       await client.grant(created.app_executable, 'limited', created.id);
       const planned = await client.plan(created.id);
@@ -639,7 +644,8 @@ export default function App() {
 
   const active = session && ['executing', 'verifying'].includes(session.state);
   const recentSessions = [...sessions].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 5);
-  const isBlockedByWork = !!active || !!busy;
+  const adapting = session?.adaptive && session.state === 'planning';
+  const isBlockedByWork = !!active || !!busy || !!adapting;
 
   if (!token) return <main className="welcome-shell">
     <div className="welcome-top"><span className="logo-text">piko<span>.</span></span><span className="top-serial">LOCAL FIRST / 001</span></div>
@@ -699,6 +705,7 @@ export default function App() {
                 <button type="button" className="target-discover" onClick={() => openApplicationPicker('work')} disabled={isBlockedByWork}>⌕ Mostra le applicazioni</button>
               </div>
               <label className="consent-line"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} disabled={isBlockedByWork} /><span>I authorize Piko to inspect this selected application in the background and, after I approve the route, activate its exact window to perform actions. Other applications are excluded.</span></label>
+              <label className="consent-line"><input type="checkbox" checked={adaptive} onChange={e => setAdaptive(e.target.checked)} disabled={isBlockedByWork} /><span>Adaptive mode (experimental): one verified step at a time; each new route requires separate approval.</span></label>
               <button className="primary-button" type="submit" disabled={!consent || !objective.trim() || !target || isBlockedByWork || !connected}><span>{busy === 'plan' ? 'Composing route…' : 'Compose a route'}</span><Mark name="arrow" /></button>
             </form>
             <div className="intent-divider" />
@@ -707,13 +714,16 @@ export default function App() {
 
           <section className="route-panel"><div className="panel-top"><Kicker index="B">The route</Kicker><span className="route-count">{session?.plan ? `${session.next_action} / ${session.plan.actions.length} CONFIRMED` : 'NO ROUTE YET'}</span></div><RouteView session={session} events={events} focusedTarget={focusedTarget} onFocus={setFocusedTarget} frameAvailable={frame !== null} />
             <div className="route-actions">
+              {session?.adaptive && <p className="operation-note">Adaptive · review {session.route_revision ?? 0}/8 · {session.verified_total ?? 0} verified steps. {adapting ? 'Composing a new step…' : session.route_continues ? 'Another review will follow.' : 'Final proposed step.'}</p>}
+              {adapting && <button type="button" disabled={!!busy} onClick={() => client && session && invoke('stop', () => client.stop(session.id))}>Cancel replanning</button>}
               {session?.state === 'waiting_for_user' && <div className="approval-area"><label className="consent-line"><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} /><span>I've reviewed the route and authorize these actions.</span></label><button className="action-confirm" type="button" disabled={!reviewed || !!busy || !connected} onClick={() => client && invoke('execute', async () => {
                   if (isTauri() && session.allow_activate && session.target_window_handle && session.target_process_id) {
                     await tauriInvoke('focus_selected_window', {
                       windowHandle: session.target_window_handle, processId: session.target_process_id,
                     });
                   }
-                  await client.execute(session.id);
+                  setReviewed(false);
+                  await client.execute(session.id, session.adaptive ? session.route_revision : undefined);
                 })}>Execute reviewed route <Mark name="arrow" /></button></div>}
               {active && <div className="execution-controls"><button type="button" disabled={!!busy} onClick={() => client && invoke('pause', () => client.pause(session.id), 'Pause requested at the next safe action boundary.')}><Mark name="pause" size={16} /> Pause after step</button><button type="button" disabled={!!busy} onClick={() => client && invoke('stop', () => client.stop(session.id))}><Mark name="stop" size={16} /> Stop</button></div>}
               {session?.state === 'paused' && <div className="execution-controls"><button type="button" disabled={!!busy} onClick={() => client && invoke('resume', () => client.resume(session.id))}><Mark name="play" size={16} /> Resume with fresh checks</button><button type="button" disabled={!!busy} onClick={() => client && invoke('stop', () => client.stop(session.id))}><Mark name="stop" size={16} /> Cancel</button></div>}
@@ -723,7 +733,7 @@ export default function App() {
           </section>
           <EventRail events={events} session={session} frame={frame} busy={!!busy || !connected} capture={capture} focusedTarget={focusedTarget} />
         </div>
-        {session?.plan && <section className="skill-seed"><div><Kicker>Make it reusable</Kicker><h3>Turn this route into a draft.</h3><p>A draft is not a verified general-purpose Skill. It must be reviewed and tested independently.</p></div><form onSubmit={storeDraft} className="skill-form"><input aria-label="Skill name" placeholder="skill-name" pattern="[a-z0-9][a-z0-9-]{0,63}" value={slug} onChange={e => setSlug(e.target.value)} required /><input aria-label="Skill description" placeholder="What does this route do?" value={skillDescription} onChange={e => setSkillDescription(e.target.value)} required /><button type="submit" disabled={!!busy || !connected}>Save draft <Mark name="plus" size={15} /></button></form></section>}
+        {session?.plan && !session.adaptive && <section className="skill-seed"><div><Kicker>Make it reusable</Kicker><h3>Turn this route into a draft.</h3><p>A draft is not a verified general-purpose Skill. It must be reviewed and tested independently.</p></div><form onSubmit={storeDraft} className="skill-form"><input aria-label="Skill name" placeholder="skill-name" pattern="[a-z0-9][a-z0-9-]{0,63}" value={slug} onChange={e => setSlug(e.target.value)} required /><input aria-label="Skill description" placeholder="What does this route do?" value={skillDescription} onChange={e => setSkillDescription(e.target.value)} required /><button type="submit" disabled={!!busy || !connected}>Save draft <Mark name="plus" size={15} /></button></form></section>}
       </>}
 
       {lens === 'teach' && <div className="mode-layout teach-layout">

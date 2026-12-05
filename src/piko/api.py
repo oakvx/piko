@@ -55,6 +55,11 @@ class CreateSession(BaseModel):
     target_process_id: int | None = Field(default=None, ge=1)
     target_process_started_at: float | None = Field(default=None, ge=0)
     allow_activate: bool = False
+    adaptive: bool = False
+
+
+class ExecuteRequest(BaseModel):
+    route_revision: int = Field(ge=0, le=8)
 
 
 class GrantRequest(BaseModel):
@@ -128,8 +133,9 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
     planning: dict[str, asyncio.Task] = {}
     skill_runs: dict[str, str] = {}
 
-    async def run_and_record(session_id: str):
-        result = await agent.run(session_id)
+    async def run_and_record(session_id: str, revision: int | None = None):
+        result = await (agent.run(session_id, expected_revision=revision)
+                        if revision is not None else agent.run(session_id))
         # Pause is NOT a terminal outcome. Keep the Skill association until
         # resumed execution actually completes/fails/cancels; otherwise history
         # incorrectly records a failure and forgets the resumed session.
@@ -347,7 +353,7 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
                                 target_window_handle=request.target_window_handle,
                                 target_process_id=request.target_process_id,
                                 target_process_started_at=request.target_process_started_at,
-                                allow_activate=request.allow_activate)
+                                allow_activate=request.allow_activate, adaptive=request.adaptive)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -390,7 +396,7 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.post("/sessions/{sid}/execute", dependencies=[Depends(auth)])
-    async def execute_session(sid: str):
+    async def execute_session(sid: str, request: ExecuteRequest | None = None):
         if coach.status()["active"]:
             raise HTTPException(status_code=409, detail="Stop read-only Coach before desktop input")
         session = find(sid)
@@ -398,7 +404,10 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
             raise HTTPException(status_code=409, detail="Approve only a reviewed pending plan")
         if any(not task.done() for task in running.values()):
             raise HTTPException(status_code=409, detail="Another session currently controls inputs")
-        running[sid] = asyncio.create_task(run_and_record(sid))
+        revision = request.route_revision if request else None
+        if session.adaptive and revision != session.route_revision:
+            raise HTTPException(status_code=409, detail="Approve the current adaptive route revision")
+        running[sid] = asyncio.create_task(run_and_record(sid, revision if session.adaptive else None))
         return {"accepted": True, "session_id": sid}
 
     @app.post("/sessions/{sid}/pause", dependencies=[Depends(auth)])
@@ -533,6 +542,8 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
     @app.post("/sessions/{sid}/save-skill", dependencies=[Depends(auth)])
     async def save_skill(sid: str, request: SkillRequest):
         session = find(sid)
+        if session.adaptive:
+            raise HTTPException(status_code=409, detail="Adaptive route fragments cannot be exported as Skills")
         if not session.plan:
             raise HTTPException(status_code=409, detail="No reviewed plan to save")
         try:

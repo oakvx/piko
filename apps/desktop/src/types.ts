@@ -4,7 +4,7 @@ export type Access = 'observe' | 'limited' | 'full';
 
 export interface Expectation {
   automation_id: string;
-  property: 'exists' | 'text_equals' | 'text_contains' | 'enabled';
+  property: 'exists' | 'text_equals' | 'text_contains' | 'enabled' | 'window_title_changed' | 'structure_changed';
   value: string | boolean | null;
 }
 export interface Action {
@@ -33,6 +33,10 @@ export interface Session {
   updated_at: string;
   plan: Plan | null;
   next_action: number;
+  adaptive?: boolean;
+  route_revision?: number;
+  route_continues?: boolean;
+  verified_total?: number;
   error: string | null;
 }
 export interface AgentEvent {

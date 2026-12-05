@@ -41,7 +41,7 @@ class ActionKind(StrEnum):
 class Expectation(StrictModel):
     """A directly observable UIA property, not a language-model judgement."""
     automation_id: str = Field(min_length=1, max_length=128)
-    property: Literal["exists", "text_equals", "text_contains", "enabled", "window_title_changed"]
+    property: Literal["exists", "text_equals", "text_contains", "enabled", "window_title_changed", "structure_changed"]
     value: str | bool | None = None
 
     @model_validator(mode="after")
@@ -50,6 +50,8 @@ class Expectation(StrictModel):
             raise ValueError("Text expectations require a string value")
         if self.property == "enabled" and not isinstance(self.value, bool):
             raise ValueError("Enabled expectation requires a boolean")
+        if self.property == "structure_changed" and (self.automation_id != "@window" or self.value is not None):
+            raise ValueError("Structure checks require @window and no value")
         return self
 
 
@@ -136,6 +138,10 @@ class Session(StrictModel):
     updated_at: datetime = Field(default_factory=now)
     plan: Plan | None = None
     next_action: int = 0
+    adaptive: bool = False
+    route_revision: int = Field(default=0, ge=0, le=8)
+    route_continues: bool = False
+    verified_total: int = Field(default=0, ge=0, le=8)
     error: str | None = None
 
 

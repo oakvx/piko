@@ -121,6 +121,16 @@ class GeneratedWirePlan(StrictModel):
     actions: list[GeneratedWireAction] = Field(min_length=1, max_length=12)
 
 
+class GeneratedAdaptivePlan(GeneratedPlan):
+    actions: list[GeneratedAction] = Field(min_length=1, max_length=1)
+    continue_after: bool
+
+
+class GeneratedAdaptiveWirePlan(GeneratedWirePlan):
+    actions: list[GeneratedWireAction] = Field(min_length=1, max_length=1)
+    continue_after: bool
+
+
 class OllamaProvider:
     def __init__(self, reasoning_model: str, vision_model: str | None = None,
                  base_url: str = "http://127.0.0.1:11434", timeout: float = 90) -> None:
@@ -159,7 +169,7 @@ class OllamaProvider:
             raise InferenceError("Choose a local Ollama reasoning model under System before planning")
         started = time.perf_counter()
         prompt_messages = list(messages)
-        is_plan = schema is GeneratedPlan
+        is_plan = schema in (GeneratedPlan, GeneratedAdaptivePlan)
         # Keep strict constrained generation first: qwen2.5:3b has passed
         # this exact mode on real Windows. On repeated failure, try a flat
         # generation-only schema; never use it as the validation contract.
@@ -168,7 +178,9 @@ class OllamaProvider:
             for attempt in range(attempts):
                 if is_plan:
                     generation_schema = (
-                        GeneratedPlan if attempt < 2 else GeneratedWirePlan
+                        schema if attempt < 2 else (
+                            GeneratedAdaptiveWirePlan if schema is GeneratedAdaptivePlan else GeneratedWirePlan
+                        )
                     )
                     generation_format = generation_schema.model_json_schema()
                 else:
@@ -352,6 +364,39 @@ class OllamaProvider:
                 ),
             })
         raise InferenceError("Planner did not produce an observed-target plan")
+
+
+    async def plan_step(self, objective: str, observation: Observation,
+                        scene_summary: str | None = None, *, verified_steps: int,
+                        reason: str) -> tuple[Plan, bool]:
+        """One locally grounded step, followed by another explicit review."""
+        if self.can_compile_without_vision(objective, observation.executable):
+            if verified_steps or reason != "initial":
+                raise InferenceError("A browser tab-close action cannot be repeated adaptively")
+            return await self.plan(objective, observation, scene_summary), False
+        available = [el.model_dump(exclude={"is_password"}) for el in observation.elements
+                     if el.automation_id and not el.is_password]
+        context = {"user_objective": objective, "active_application": observation.executable,
+                   "active_window": observation.window_title, "ui_controls": available,
+                   "vision_description": scene_summary, "verified_steps": verified_steps,
+                   "reason_for_new_review": reason}
+        generated = await self._chat(self.reasoning_model, [
+            {"role": "system", "content": SYSTEM_POLICY + "\nAdaptive mode: propose ONE next action, not an entire route. "
+             "Set continue_after=true if the user goal needs further actions. "
+             "For a navigation click only, with continue_after=true, expected may be "
+             '{"automation_id":"@window","property":"structure_changed","value":null} '
+             "to require a new semantic UI control. This is not goal completion. "
+             "Otherwise expected must use an observed control with an independently verifiable outcome. "
+             "Set continue_after=false only for the final meaningful goal check; do not use a navigation "
+             "checkpoint as final evidence. Never repeat an already completed input."},
+            {"role": "user", "content": "Plan one safe step using the observed context: " + json.dumps(context)},
+        ], GeneratedAdaptivePlan)
+        assert isinstance(generated, GeneratedAdaptivePlan)
+        plan = Plan.model_validate({
+            "objective": objective, "explanation": generated.explanation,
+            "actions": [a.model_dump() for a in generated.actions],
+        })
+        return plan, generated.continue_after
 
 
 class VisualInterpretation(BaseModel):

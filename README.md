@@ -122,9 +122,9 @@ Details: [Security constraints](docs/security/BOUNDARIES.md).
 - Capture uses `mss` on the foreground window, not Windows.Graphics.Capture. A partly covered window can be captured wrong.
 - Depends on the accessibility metadata apps expose. No general OCR, no coordinate grounding.
 - Teach records approved mouse/navigation events and screenshots but never raw typed characters. Inference is tentative and requires user correction; a successful replay does not automatically certify a Skill.
-- Plans are made once, not revised mid-run. Verification needs matching UIA elements.
+- Standard plans remain fixed. Experimental adaptive mode proposes one step at a time and requires a fresh revision-specific approval for every subsequent step. It stays in the same pinned window, stops on uncertain dispatch or verification failure, and allows at most eight route reviews per session. A structural navigation checkpoint proves only that a new UIA control appeared, not that the overall goal succeeded. No adaptive fragments can be saved as Skills.
 - Native UIA COM calls already in flight cannot be forcibly killed safely. Emergency stop releases Piko-owned keys and prevents later dispatch after blocked target resolution; a resumed session must revalidate the next action.
-- No offline gaming adapter, no live screen streaming, no long autonomous runs.
+- No offline gaming adapter, no live screen streaming, no long autonomous runs. Adaptive mode does not support switching to a different HWND (including separate dialog windows), multi-app tasks or autonomous goal-level verification.
 
 ## Tests
 

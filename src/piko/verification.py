@@ -35,6 +35,16 @@ def verify_transition(expectation: Expectation, before: Observation, after: Obse
             before.process_started_at) != (after.executable.casefold(), after.process_id,
                                            after.window_handle, after.process_started_at):
         return False, "Observation window identity changed"
+    if expectation.property == "structure_changed":
+        # A navigation checkpoint only: a new unique semantic control must
+        # appear. Value changes, duplicate selectors and ordering do not count.
+        if action_kind != ActionKind.CLICK:
+            return False, "Structure checks are restricted to navigation clicks"
+        from collections import Counter
+        previous = {e.automation_id for e in before.elements if not e.is_password}
+        counts = Counter(e.automation_id for e in after.elements if not e.is_password)
+        changed = any(key and count == 1 and key not in previous for key, count in counts.items())
+        return changed, "New UI control observed" if changed else "No new unique UI control observed"
     if expectation.property == "window_title_changed":
         if before.window_title != expectation.value:
             return False, "Window title reference was stale before the action"
