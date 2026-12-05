@@ -7,7 +7,7 @@ from piko.contracts import Observation, UIElement
 from piko.perception import OcrReader
 
 
-IMAGE = base64.b64encode(b"\\x89PNG\\r\\n\\x1a\\n" + b"0" * 24).decode()
+IMAGE = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 24).decode()
 
 
 def observed(image=IMAGE, password=False):
@@ -36,14 +36,14 @@ def test_ocr_is_bounded_transient_and_no_shell():
     args_seen = []
     def execute(args, **kw):
         args_seen.append((args, kw))
-        return subprocess.CompletedProcess(args, 0, stdout=b" A     B \\n" + b"word " * 400)
+        return subprocess.CompletedProcess(args, 0, stdout=b" A     B \n" + b"word " * 400)
     reader = OcrReader(binary="tesseract", runner=execute)
     result = reader.read(observed())
     assert result.startswith("A B")
     assert len(result) <= 1000
     assert args_seen[0][0] == ["tesseract", "stdin", "stdout", "--psm", "11"]
     assert args_seen[0][1]["timeout"] == 4
-    assert args_seen[0][1]["input"].startswith(b"\\x89PNG")
+    assert args_seen[0][1]["input"].startswith(b"\x89PNG")
     assert "shell" not in args_seen[0][1]
 
 

@@ -39,8 +39,8 @@ class OcrReader:
             return None
         if len(raw) > MAX_IMAGE_BYTES or len(raw) < 8:
             return None
-        if not (raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
-                or raw.startswith(b"\\xff\\xd8\\xff")):
+        if not (raw.startswith(b"\x89PNG\r\n\x1a\n")
+                or raw.startswith(b"\xff\xd8\xff")):
             return None
         try:
             result = self.runner(
@@ -55,4 +55,4 @@ class OcrReader:
         text = result.stdout.decode("utf-8", errors="replace")
         # No raw pixels or OCR results enter the audit ledger. Text can only
         # influence a still-reviewed model proposal, never selectors.
-        return re.sub(r"\\s+", " ", text).strip()[:MAX_OCR_CHARS] or None
+        return re.sub(r"\s+", " ", text).strip()[:MAX_OCR_CHARS] or None
