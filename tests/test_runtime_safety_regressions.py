@@ -46,7 +46,7 @@ class OneStepPlanner:
                     kind="ui.click",
                     automation_id="go",
                     timeout_seconds=0.1,
-                    expected=Expectation(automation_id="go", property="exists"),
+                    expected=Expectation(automation_id="go", property="enabled", value=False),
                 )
             ],
         )
