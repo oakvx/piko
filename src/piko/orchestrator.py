@@ -124,7 +124,7 @@ class Agent:
             description = await self.vision(observation)
             if description:
                 sections.append("Untrusted screenshot description: " + description[:400])
-        return "\\n".join(sections) if sections else None
+        return "\n".join(sections) if sections else None
 
     async def prepare(self, session_id: str) -> Session:
         session = self.sessions[session_id]
