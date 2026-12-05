@@ -18,6 +18,10 @@
 
 <h3 align="center">An agent that uses your PC like you do, and asks before it touches anything.</h3>
 
+<p align="center"><a href="https://oakvx.github.io/piko/"><strong>Explore the interactive Piko 3D laboratory</strong></a> · <a href="https://oakvx.github.io/projects/piko/">Project case study</a></p>
+
+The 3D laboratory runs a **simulated** consent and verification sequence. It never observes or controls the visitor’s desktop.
+
 <!-- Uncomment once you have recorded it (ScreenToGif, 10-15s on the testbench), and upload it via an issue or put it in docs/:
 <p align="center">
   <img src="docs/demo.gif" alt="Piko observing a window, proposing a plan and executing it after approval" width="860">
