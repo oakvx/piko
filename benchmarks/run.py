@@ -119,10 +119,12 @@ async def run_suite(repeats: int = 5) -> dict:
                 rows.append(await run_case(case, Path(workdir) / str(i)))
     # These are deterministic contract expectations, not estimates of real
     # model performance, UIA latency or success rates on consumer hardware.
+    # Approval is counted even when fail-closed checks prevent input dispatch.
+    # Distinguish user review count from executed native actions.
     expected = {"normal": ("completed", 1, 1),
-                "already_saved": ("failed", 0, 0),
-                "revoke": ("failed", 0, 0),
-                "switched": ("failed", 0, 0),
+                "already_saved": ("failed", 0, 1),
+                "revoke": ("failed", 0, 1),
+                "switched": ("failed", 0, 1),
                 "adaptive": ("completed", 2, 2)}
     for row in rows:
         state, dispatched, approvals = expected[row["scenario"]]
