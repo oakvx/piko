@@ -21,3 +21,17 @@ end-user success rates.
 Before declaring Piko production ready: create a corpus of actual WinForms,
 Notepad and browser tasks and record real success/latency/false-positive rates
 on clean Windows 10 and Windows 11 machines.
+
+## Native Windows measurement
+
+On a controlled interactive Windows desktop with WinForms/Piko's Windows
+dependencies installed:
+
+`PIKO_GUI_SMOKE=1 python -m benchmarks.windows --repeats 2 --output windows-m4.json --assert-contracts`
+
+This launches the repository's known WinForms testbench, interacts through the
+actual Windows UI Automation bridge, applies reviewed typed actions and
+collects end-state proof and timing. It uses a **deterministic planner**, not
+real Ollama reasoning. Every run starts a fresh window and closes it.
+The CI Windows GUI job runs two iterations and attaches sanitized JSON results.
+Hosted Windows is **not** clean Windows 10/11 acceptance.
