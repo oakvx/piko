@@ -11,7 +11,7 @@ from piko.memory import LocalMemory
 from piko.permissions import PermissionManager
 from piko.platforms import Desktop
 from piko.state import InvalidTransition, transition
-from piko.verification import verify_transition
+from piko.verification import verify, verify_transition
 
 logger = logging.getLogger(__name__)
 MAX_ADAPTIVE_ROUTES = 8
@@ -209,6 +209,8 @@ class Agent:
             "route_revision": session.route_revision + 1, "error": None,
         })
         self.sessions[session.id] = session
+        # A fresh explicit review is a new safe execution boundary.
+        self._pause[session.id].clear()
         self.memory.write_event(Event(type="route.review_required", session_id=session.id,
                                       payload={"revision": session.route_revision, "reason": reason}))
         return self._state(session, SessionState.WAITING_FOR_USER)
@@ -286,9 +288,14 @@ class Agent:
                     before = await asyncio.to_thread(self._observation, session)
                     self.permissions.check(before.executable, session.id, action)
                     # Always observe target again before dispatch; refuse vanished elements.
-                    if action.automation_id and action.automation_id not in {
-                        el.automation_id for el in before.elements if not el.is_password
-                    }:
+                    observed_ids = [el.automation_id for el in before.elements if not el.is_password]
+                    target_missing = bool(action.automation_id and action.automation_id not in observed_ids)
+                    if session.adaptive:
+                        target_missing = target_missing or bool(
+                            action.automation_id and observed_ids.count(action.automation_id) != 1)
+                        if action.expected.property not in {"structure_changed", "window_title_changed"}:
+                            target_missing = target_missing or observed_ids.count(action.expected.automation_id) != 1
+                    if target_missing:
                         if session.adaptive:
                             # No input was dispatched: safe to offer a replacement.
                             # Dispatch/verification failures below remain terminal.
@@ -304,6 +311,13 @@ class Agent:
                             not session.adaptive or not session.route_continues
                             or action.kind != ActionKind.CLICK):
                         raise ValueError("Navigation checkpoint outside reviewed adaptive route")
+                    if (session.adaptive and action.kind != ActionKind.WAIT
+                            and verify(action.expected, before)[0]):
+                        # The reviewed action's outcome already holds, or its
+                        # title baseline is stale. Never repeat an input blindly.
+                        action_context = None
+                        session = self._state(session, SessionState.PLANNING)
+                        return await self._adaptive_review(session, before, reason="outcome_already_present")
                     self.memory.write_event(Event(type="action.requested", session_id=session.id,
                                                   payload={"action": action.kind.value, "index": index, **revision}))
                     action_context = (action.kind.value, index, "dispatch")

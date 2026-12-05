@@ -59,7 +59,7 @@ class CreateSession(BaseModel):
 
 
 class ExecuteRequest(BaseModel):
-    route_revision: int = Field(ge=0, le=8)
+    route_revision: int = Field(ge=0, le=8, strict=True)
 
 
 class GrantRequest(BaseModel):
