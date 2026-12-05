@@ -49,7 +49,7 @@ flowchart LR
 | **Plan** | The local model returns a structured JSON plan. |
 | **Review** | You read it. Nothing runs until you approve. |
 | **Execute** | Actions run only in apps you granted for this session. |
-| **Verify** | Piko checks the expected UI elements are there afterwards. |
+| **Verify** | Piko compares the expected UI state before and after each input action; a condition already true before dispatch is not proof of success. Wait actions may observe an already satisfied condition. |
 
 Cancel any time. Pause takes effect at the next action boundary.
 

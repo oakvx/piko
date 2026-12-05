@@ -8,11 +8,16 @@ from piko.contracts import Observation, UIElement
 
 
 class DemoDesktop:
+    completed = False
+
     def observe(self, include_image=False):
+        elements = [UIElement(automation_id="action")]
+        if self.completed:
+            elements.append(UIElement(automation_id="result"))
         return Observation(window_title="demo", process_id=42, executable="demo.exe",
-                           elements=[UIElement(automation_id="action")])
+                           elements=elements)
     def execute(self, action):
-        pass
+        self.completed = True
     def emergency_release(self):
         pass
 
@@ -26,7 +31,7 @@ class DemoInference:
         from piko.contracts import Action, Expectation, Plan
         return Plan(objective=objective, explanation="test fixture", actions=[Action(
             kind="ui.click", automation_id="action", timeout_seconds=0.1,
-            expected=Expectation(automation_id="action", property="exists"))])
+            expected=Expectation(automation_id="result", property="exists"))])
 
 
 @pytest.mark.asyncio
@@ -103,6 +108,7 @@ async def test_resume_route_must_revalidate_from_next_step(tmp_path):
             self.actions = []
         def execute(self, action):
             self.actions.append(action.automation_id)
+            super().execute(action)
 
     desktop = CountingDesktop()
     memory = LocalMemory(tmp_path / "resume.db")
@@ -111,7 +117,7 @@ async def test_resume_route_must_revalidate_from_next_step(tmp_path):
     current = agent.create("two actions", "demo.exe")
     perms.grant(Grant(executable="demo.exe", session_id=current.id))
     first = Action(kind="ui.click", automation_id="action", timeout_seconds=0.1,
-                   expected=Expectation(automation_id="action", property="exists"))
+                   expected=Expectation(automation_id="result", property="exists"))
     # Establish a REAL reviewed window binding before simulating the pause.
     # A forged PAUSED state without review must fail closed.
     reviewed_plan = Plan(objective="two actions", explanation="test",

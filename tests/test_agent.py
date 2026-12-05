@@ -211,3 +211,20 @@ async def test_review_rejects_recycled_pid_even_if_window_handle_and_exe_match(t
                    for event in store.list_events(session.id))
     finally:
         store.close()
+
+
+@pytest.mark.asyncio
+async def test_preexisting_save_status_does_not_verify_noop_click(setup):
+    agent, desktop, store, perms = setup
+    session = agent.create("Save Ada", "demo.exe")
+    perms.grant(Grant(executable="demo.exe", session_id=session.id))
+    await agent.prepare(session.id)
+    desktop.status = "Saved: Ada"
+    desktop.fail_save = True
+    agent.sessions[session.id].plan.actions[1].timeout_seconds = 0.1
+    result = await agent.run(session.id)
+    assert result.state == SessionState.FAILED
+    assert result.next_action == 1
+    assert "already held" in result.error
+    events = store.list_events(session.id)
+    assert [e["type"] for e in events].count("action.verified") == 1

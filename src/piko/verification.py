@@ -1,5 +1,5 @@
 """Verification requires a fresh observation of the expected semantic UI state."""
-from piko.contracts import Expectation, Observation
+from piko.contracts import ActionKind, Expectation, Observation
 
 
 def verify(expectation: Expectation, observation: Observation) -> tuple[bool, str]:
@@ -21,3 +21,25 @@ def verify(expectation: Expectation, observation: Observation) -> tuple[bool, st
     else:
         return False, "Unsupported verification property"
     return result, "Observed expected state" if result else "UI state did not match expectation"
+
+
+def verify_transition(expectation: Expectation, before: Observation, after: Observation,
+                      *, action_kind: ActionKind) -> tuple[bool, str]:
+    """Distinguish a satisfied condition from evidence of an action outcome.
+
+    WAIT observes a condition and need not change it. Input actions require a
+    previously unsatisfied expectation to become true in the reviewed window.
+    This is evidence of a state transition, not proof of causal attribution.
+    """
+    if (before.executable.casefold(), before.process_id, before.window_handle,
+            before.process_started_at) != (after.executable.casefold(), after.process_id,
+                                           after.window_handle, after.process_started_at):
+        return False, "Observation window identity changed"
+    if expectation.property == "window_title_changed":
+        if before.window_title != expectation.value:
+            return False, "Window title reference was stale before the action"
+    elif sum(e.automation_id == expectation.automation_id for e in before.elements) > 1:
+        return False, "Verification target was ambiguous before the action"
+    if action_kind != ActionKind.WAIT and verify(expectation, before)[0]:
+        return False, "Expected state already held before dispatch; no transition proven"
+    return verify(expectation, after)

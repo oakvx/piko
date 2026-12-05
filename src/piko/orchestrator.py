@@ -11,7 +11,7 @@ from piko.memory import LocalMemory
 from piko.permissions import PermissionManager
 from piko.platforms import Desktop
 from piko.state import InvalidTransition, transition
-from piko.verification import verify
+from piko.verification import verify_transition
 
 logger = logging.getLogger(__name__)
 
@@ -254,7 +254,8 @@ class Agent:
                         if self._cancel[session.id].is_set():
                             return self._state(session, SessionState.CANCELLED)
                         after = await asyncio.to_thread(self._observation, session)
-                        ok, reason = verify(action.expected, after)
+                        ok, reason = verify_transition(action.expected, before, after,
+                                                       action_kind=action.kind)
                         if ok:
                             break
                         await asyncio.sleep(0.15)

@@ -25,8 +25,11 @@ Allowed actions: ui.click, ui.set_text, keyboard.hotkey, wait.condition.
 To close a user-requested browser tab, you may use keyboard.hotkey with keys ["ctrl","w"]
 and expected {"automation_id":"@window","property":"window_title_changed",
 "value":<the observed current window title>}. Do not use that hotkey for another goal.
-Each action MUST have an objective expected UIA property to verify; avoid 'exists' if
-possible. Each action must stay inside the named approved application.
+Each input action MUST have an objective expected UIA property that becomes true
+as a result of that action; an already true property is not evidence of success.
+Use 'exists' only for a newly appearing element, not the clicked control itself.
+A wait.condition may check a condition that already holds. Each action must stay
+inside the named approved application.
 Do not include sensitive data, passwords, or tokens.
 If the task cannot be safely expressed using available actions, report an error instead.
 Respond with a JSON object conforming exactly to the provided JSON Schema.
