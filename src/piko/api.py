@@ -22,6 +22,7 @@ from piko.window_picker import WindowClickPicker
 from piko.memory import LocalMemory
 from piko.ollama import OllamaProvider
 from piko.orchestrator import Agent
+from piko.perception import OcrReader
 from piko.permissions import PermissionManager
 from piko.skills import SkillLibrary
 from piko.setup import SetupCoordinator, load_model_selection, save_model_selection
@@ -117,8 +118,11 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
         reasoning_model=reasoning_model or stored_reasoning or "",
         vision_model=vision_model if vision_model is not None else stored_vision,
     )
+    # OCR is explicitly opt-in: it observes only consented, pinned windows.
+    ocr = OcrReader() if os.environ.get("PIKO_ENABLE_OCR") == "1" else None
     agent = Agent(desktop, inference, store, permissions,
-                  vision=inference.interpret if getattr(inference, "vision_model", None) else None)
+                  vision=inference.interpret if getattr(inference, "vision_model", None) else None,
+                  ocr=ocr)
 
     def selected_local_models(vision: str | None) -> None:
         agent.vision = inference.interpret if vision else None

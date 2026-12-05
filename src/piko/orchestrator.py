@@ -9,6 +9,7 @@ from typing import Protocol
 from piko.contracts import ActionKind, Event, Observation, Plan, Session, SessionState
 from piko.memory import LocalMemory
 from piko.permissions import PermissionManager
+from piko.perception import OcrReader
 from piko.platforms import Desktop
 from piko.state import InvalidTransition, transition
 from piko.verification import verify, verify_transition
@@ -24,12 +25,14 @@ class Planner(Protocol):
 
 class Agent:
     def __init__(self, desktop: Desktop, planner: Planner, memory: LocalMemory,
-                 permissions: PermissionManager, *, vision: Callable[[Observation], Awaitable[str]] | None = None) -> None:
+                 permissions: PermissionManager, *, vision: Callable[[Observation], Awaitable[str]] | None = None,
+                 ocr: OcrReader | None = None) -> None:
         self.desktop = desktop
         self.planner = planner
         self.memory = memory
         self.permissions = permissions
         self.vision = vision
+        self.ocr = ocr
         # Recovered sessions are historical only: LocalMemory marks every
         # nonterminal session failed because plans and grants are not persisted.
         self.sessions: dict[str, Session] = {
@@ -106,6 +109,23 @@ class Agent:
             raise RuntimeError("Sensitive password field detected; action blocked")
         return observation
 
+    async def _scene_summary(self, observation: Observation,
+                             *, include_vision: bool = True) -> str | None:
+        """Transient local perception. OCR never creates executable targets."""
+        if not observation.image_base64:
+            return None
+        sections = []
+        if self.ocr is not None:
+            # Tesseract is optional; missing runtime fails closed to UIA/vision.
+            ocr_text = await asyncio.to_thread(self.ocr.read, observation)
+            if ocr_text:
+                sections.append("Untrusted OCR text (not action selectors): " + ocr_text)
+        if include_vision and self.vision is not None:
+            description = await self.vision(observation)
+            if description:
+                sections.append("Untrusted screenshot description: " + description[:400])
+        return "\\n".join(sections) if sections else None
+
     async def prepare(self, session_id: str) -> Session:
         session = self.sessions[session_id]
         if session.state != SessionState.IDLE:
@@ -119,12 +139,12 @@ class Agent:
             compiler = getattr(self.planner, "can_compile_without_vision", None)
             skip_vision = bool(callable(compiler) and compiler(
                 session.objective, session.app_executable))
-            vision = self.vision if not skip_vision else None
-            observation = await asyncio.to_thread(self._observation, session, vision is not None)
+            use_pixels = bool(self.ocr or (self.vision and not skip_vision))
+            observation = await asyncio.to_thread(self._observation, session, use_pixels)
             session = self._state(session, SessionState.ANALYZING)
             # Background UIA is usable without foreground focus; fresh pixels
             # are optional and must always remain window-scoped.
-            summary = await vision(observation) if vision and observation.image_base64 else None
+            summary = await self._scene_summary(observation, include_vision=not skip_vision)
             session = self._state(session, SessionState.PLANNING)
             if session.adaptive:
                 self._approved_windows[session.id] = (
@@ -301,7 +321,11 @@ class Agent:
                             # Dispatch/verification failures below remain terminal.
                             action_context = None
                             session = self._state(session, SessionState.PLANNING)
-                            return await self._adaptive_review(session, before, reason="target_missing")
+                            snapshot = await asyncio.to_thread(self._observation, session,
+                                                               bool(self.vision or self.ocr))
+                            summary = await self._scene_summary(snapshot)
+                            return await self._adaptive_review(session, snapshot, reason="target_missing",
+                                                               scene_summary=summary)
                         raise RuntimeError(f"UI target disappeared before action {index + 1}")
                     if self._cancel[session.id].is_set():
                         return self._state(session, SessionState.CANCELLED)
@@ -311,13 +335,19 @@ class Agent:
                             not session.adaptive or not session.route_continues
                             or action.kind != ActionKind.CLICK):
                         raise ValueError("Navigation checkpoint outside reviewed adaptive route")
-                    if (session.adaptive and action.kind != ActionKind.WAIT
+                    if (action.kind != ActionKind.WAIT
                             and verify(action.expected, before)[0]):
                         # The reviewed action's outcome already holds, or its
                         # title baseline is stale. Never repeat an input blindly.
-                        action_context = None
-                        session = self._state(session, SessionState.PLANNING)
-                        return await self._adaptive_review(session, before, reason="outcome_already_present")
+                        if session.adaptive:
+                            action_context = None
+                            session = self._state(session, SessionState.PLANNING)
+                            snapshot = await asyncio.to_thread(self._observation, session,
+                                                               bool(self.vision or self.ocr))
+                            summary = await self._scene_summary(snapshot)
+                            return await self._adaptive_review(session, snapshot, reason="outcome_already_present",
+                                                               scene_summary=summary)
+                        raise RuntimeError("Expected action outcome already held before dispatch")
                     self.memory.write_event(Event(type="action.requested", session_id=session.id,
                                                   payload={"action": action.kind.value, "index": index, **revision}))
                     action_context = (action.kind.value, index, "dispatch")
@@ -376,8 +406,11 @@ class Agent:
                     return self._state(session, SessionState.CANCELLED)
                 if session.adaptive and session.route_continues:
                     session = self._state(session, SessionState.PLANNING)
-                    fresh = await asyncio.to_thread(self._observation, session)
-                    return await self._adaptive_review(session, fresh, reason="step_verified")
+                    fresh = await asyncio.to_thread(self._observation, session,
+                                                    bool(self.vision or self.ocr))
+                    summary = await self._scene_summary(fresh)
+                    return await self._adaptive_review(session, fresh, reason="step_verified",
+                                                       scene_summary=summary)
                 return self._state(session, SessionState.COMPLETED)
             except Exception as exc:
                 if self._cancel[session.id].is_set():

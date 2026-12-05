@@ -100,6 +100,7 @@ Run it in a second terminal, grant Piko access to the testbench only, keep it in
 - Session state machine on SQLite. Sessions interrupted by a restart are marked failed.
 - Per-session, per-app permissions and validated UI Automation actions.
 - Ollama model discovery, JSON planning, optional screenshot interpretation.
+- Experimental M3 perception: fresh UIA plus optional local Tesseract OCR and renewed local vision at every adaptive review. OCR text informs planning only; it is never turned into executable selectors or stored.
 - Consent-based, time-bounded Teach recorder with UIA observations, redacted structural mouse/navigation events and user-corrected draft creation.
 - Versioned, importable/exportable draft Skills with rollback, execution history and text-only `{{parameter}}` binding at review time.
 - Loopback-only, token-protected API.
@@ -117,6 +118,10 @@ Run it in a second terminal, grant Piko access to the testbench only, keep it in
 
 Details: [Security constraints](docs/security/BOUNDARIES.md).
 
+## M3 local OCR (experimental)
+
+Install Tesseract OCR separately, then set `PIKO_ENABLE_OCR=1` in the backend environment to allow OCR *only for an already-approved window*. Screenshots must be available from that window. OCR is read-only, best-effort, time bounded, and returned as transient untrusted planning context. It cannot authorize clicks, coordinates, alternate windows or text entry. Missing Tesseract silently falls back to UIA/vision. Do not use Piko around sensitive information.
+
 ## Known limitations
 
 - Capture uses `mss` on the foreground window, not Windows.Graphics.Capture. A partly covered window can be captured wrong.
@@ -127,6 +132,9 @@ Details: [Security constraints](docs/security/BOUNDARIES.md).
 - No offline gaming adapter, no live screen streaming, no long autonomous runs. Adaptive mode does not support switching to a different HWND (including separate dialog windows), multi-app tasks or autonomous goal-level verification.
 
 ## Tests
+
+Run the M4 deterministic benchmark from the repository root with `python -m benchmarks.run --repeats 5 --output /tmp/piko-benchmark.json`. Results are from mocked UIA, **not** from real Windows or Ollama. The existing native WinForms and real Ollama acceptance suites remain separate gates.
+
 
 ```sh
 python -m pip install -e '.[dev]'

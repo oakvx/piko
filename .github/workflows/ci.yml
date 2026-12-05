@@ -41,6 +41,8 @@ jobs:
         run: python -m ruff check --select E4,E7,E9 src tests scripts/ci
       - name: Exercise portable agent contracts
         run: python -m pytest -q
+      - name: Verify deterministic M4 benchmark contracts
+        run: python -m benchmarks.run --repeats 2 --assert-contracts
 
   windows-gui-smoke:
     name: Real WinForms desktop automation
