@@ -3,7 +3,7 @@
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { COLOR, symbol, symbolMono, tile, wordmark } from './mark.mjs';
+import { COLOR, labels, symbol, symbolMono, tile, wordmark } from './mark.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const sharp = createRequire(`${root}apps/site/package.json`)('sharp');
@@ -25,6 +25,7 @@ const tokens = `/* Written by brand/tools/build.mjs: change it there. */\n:root 
   .join('\n')}\n}`;
 text('brand/tokens.css', tokens);
 text(`${DESKTOP}/tokens.css`, tokens);
+for (const p of ['brand/label.css', `${DESKTOP}/label.css`, 'apps/site/src/label.css']) text(p, labels());
 
 const SWATCHES = ['night', 'paper', 'dim', 'honey', 'honeyLight', 'ink', 'red', 'redDark'];
 text(
@@ -45,7 +46,7 @@ text('brand/icon/icon.svg', tile());
 text('apps/site/public/icon.svg', tile());
 text(
   'apps/site/src/wordmark.js',
-  `/* Written by brand/tools/build.mjs: change it there. */\nexport const wordmark = () => \`${wordmark({ letters: 'currentColor', attrs: ' aria-hidden="true" focusable="false"' })}\`;`,
+  `/* Written by brand/tools/build.mjs: change it there. */\nexport const wordmark = () =>\n  \`${wordmark({ letters: 'currentColor', attrs: ' aria-hidden="true" focusable="false"' })}\`;`,
 );
 text('apps/desktop/src-tauri/icons/icon.svg', tile({ size: 1024 }));
 
@@ -63,8 +64,10 @@ writeFileSync(at('apps/site/public/icon-180.png'), await png(tile({ radius: 0 })
 
 // the app works offline, so it carries its own copy of the type and of the picture on its first screen
 for (const [from, to] of [
-  ['apps/site/public/fonts/recursive.woff2', `${DESKTOP}/recursive.woff2`],
-  ['apps/site/public/fonts/recursive-ext.woff2', `${DESKTOP}/recursive-ext.woff2`],
+  ['apps/site/public/fonts/besley.woff2', `${DESKTOP}/besley.woff2`],
+  ['apps/site/public/fonts/besley-italic.woff2', `${DESKTOP}/besley-italic.woff2`],
+  ['apps/site/public/fonts/besley-ext.woff2', `${DESKTOP}/besley-ext.woff2`],
+  ['apps/site/public/fonts/besley-italic-ext.woff2', `${DESKTOP}/besley-italic-ext.woff2`],
   ['apps/site/public/fonts/OFL.txt', `${DESKTOP}/OFL.txt`],
   ['apps/site/public/still.webp', `${DESKTOP}/desk.webp`],
 ]) {

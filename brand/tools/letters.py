@@ -2,7 +2,7 @@
 
     python brand/tools/letters.py > brand/tools/letters.json
 
-Needs fonttools and brotli. Reads the same Recursive file the site uses. x-height is 100 units, baseline at 0.
+Needs fonttools and brotli. Reads the same Besley file the site uses. x-height is 100 units, baseline at 0.
 """
 import json
 from pathlib import Path
@@ -13,8 +13,8 @@ from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
-FONT = Path(__file__).resolve().parents[2] / "apps/site/public/fonts/recursive.woff2"
-font = instantiateVariableFont(TTFont(FONT), {"wght": 1000, "CASL": 1, "MONO": 0})
+FONT = Path(__file__).resolve().parents[2] / "apps/site/public/fonts/besley.woff2"
+font = instantiateVariableFont(TTFont(FONT), {"wght": 900})
 glyphs, cmap = font.getGlyphSet(), font.getBestCmap()
 
 

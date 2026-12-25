@@ -67,6 +67,34 @@ export function tile({ size = 512, radius = 112, detail = 1 } = {}) {
   );
 }
 
+/* ---- the label ------------------------------------------------------------------------------- */
+/** A jar label: four bites out of the corners and a thin line that follows them. It is stretched with border-image,
+    so only the corners have to be drawn: `cut` is where the straight part starts. */
+function label({ fill, line = C.ink, bite, gap, inset, cut }) {
+  const S = cut * 4,
+    R = bite + gap,
+    a = +Math.sqrt(R * R - inset * inset).toFixed(2),
+    b = +(S - a).toFixed(2),
+    e = S - inset,
+    f = S - bite;
+  const edge = `M${bite} 0H${f}A${bite} ${bite} 0 0 0 ${S} ${bite}V${f}A${bite} ${bite} 0 0 0 ${f} ${S}H${bite}A${bite} ${bite} 0 0 0 0 ${f}V${bite}A${bite} ${bite} 0 0 0 ${bite} 0z`;
+  const thin = `M${a} ${inset}H${b}A${R} ${R} 0 0 0 ${e} ${a}V${b}A${R} ${R} 0 0 0 ${b} ${e}H${a}A${R} ${R} 0 0 0 ${inset} ${b}V${a}A${R} ${R} 0 0 0 ${a} ${inset}z`;
+  const drawing = `<svg xmlns='http://www.w3.org/2000/svg' width='${S}' height='${S}'>${fill ? `<path fill='${fill}' d='${edge}'/>` : ''}<path fill='none' stroke='${line}' stroke-width='1.5' d='${thin}'/></svg>`;
+  return `url("data:image/svg+xml,${drawing.replace(/[<>#]/g, encodeURIComponent)}")`;
+}
+const SMALL = { bite: 9, gap: 4, inset: 5, cut: 16 },
+  LARGE = { bite: 17, gap: 6, inset: 9, cut: 28 };
+/** use as: border: 16px solid; border-image: var(--label-press) 16 fill */
+export const labels = () => `/* Written by brand/tools/build.mjs: change it there.
+   border: 16px solid; border-image: var(--label-press) 16 fill;   (28 for the sheet) */
+:root {
+  --label-press: ${label({ ...SMALL, fill: C.honey })};
+  --label-hover: ${label({ ...SMALL, fill: '#ffb636' })};
+  --label-line: ${label({ ...SMALL })};
+  --label-line-paper: ${label({ ...SMALL, line: C.paper })};
+  --label-sheet: ${label({ ...LARGE, fill: '#f1e4cc' })};
+}`;
+
 /* ---- the word -------------------------------------------------------------------------------- */
 const L = JSON.parse(readFileSync(new URL('./letters.json', import.meta.url)));
 const I = { width: 82, height: 98 }; // Piko, slimmed down to letter width
