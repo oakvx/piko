@@ -94,7 +94,7 @@ lampButton.addEventListener('click', () => {
   lampButton.textContent = L.lamp[on ? 1 : 0];
 });
 
-/* ---- five steps ---------------------------------------------------------------------------- */
+/* ---- how it works -------------------------------------------------------------------------- */
 const LAPTOP = [2.15, 1.75, -2.3];
 const steps = $('steps'),
   request = $('request'),
@@ -115,8 +115,7 @@ const demo = new Demo((state, d) => {
   const over = state === 'completed' || state === 'cancelled';
   again.hidden = !over;
   if (state === 'waiting') {
-    $('r-action').textContent = fill(L.how.request.actionValue, d.text);
-    $('r-expect').textContent = fill(L.how.request.expectValue, d.text);
+    $('r-text').textContent = fill(L.how.request.text, d.text);
     if ($('ask').contains(document.activeElement) || document.activeElement === document.body)
       $('request-title').focus({ preventScroll: true });
     request.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
@@ -158,9 +157,10 @@ function how() {
   stages[INDEX.how] = act;
 }
 
-/* ---- trouble ------------------------------------------------------------------------------- */
-const troubles = [...$('troubles').children];
-const sample = document.querySelector('#wish').defaultValue;
+/* ---- when it does not work --------------------------------------------------------------------- */
+const troubles = [...$('troubles').querySelectorAll('button')];
+const answers = [...$('answers').children];
+const sample = $('wish').defaultValue;
 const TROUBLE = {
   light: { dark: true },
   window: { left: 'raise', right: 'raise', mood: { wide: 1.14, mouth: 0.5 }, screen: { text: sample.slice(0, 9), other: 1 } },
@@ -169,15 +169,16 @@ const TROUBLE = {
   password: { left: 'cover', right: 'cover', mood: { mouth: 0.4 }, screen: { password: 1 } },
   key: { left: 'raise', right: 'raise', mood: { wide: 1.12, mouth: 0.4 }, screen: { text: sample.slice(0, 4) } },
 };
-for (const d of troubles) {
-  d.addEventListener('toggle', () => {
-    if (d.open) for (const o of troubles) if (o !== d) o.open = false; // browsers without exclusive <details>
-    const open = troubles.find((o) => o.open);
-    stages[INDEX.limits] = open ? TROUBLE[open.dataset.trouble] : {};
-    if (d.open && open !== undefined && d.dataset.trouble !== 'light') world?.poke(0.6, 1);
-    requestAnimationFrame(measure);
-  });
+function tryOne(name) {
+  for (const b of troubles) b.setAttribute('aria-pressed', String(b.dataset.trouble === name));
+  for (const a of answers) a.hidden = a.dataset.answer !== name;
+  stages[INDEX.limits] = TROUBLE[name] ?? {};
+  if (name && name !== 'light') world?.poke(0.6, 1);
+  requestAnimationFrame(measure);
 }
+for (const b of troubles) b.addEventListener('click', () => tryOne(b.getAttribute('aria-pressed') === 'true' ? null : b.dataset.trouble));
+$('answers').classList.add('one'); // without JavaScript every answer stays on the page
+for (const a of answers) a.hidden = true;
 stages[INDEX.limits] = {};
 
 /* ---- four ways to help ---------------------------------------------------------------------- */
@@ -219,7 +220,7 @@ function setMode(i) {
   stages[INDEX.what] = MODES[li.dataset.mode];
 }
 
-/* ---- out loud ------------------------------------------------------------------------------- */
+/* ---- what it says --------------------------------------------------------------------------- */
 const lines = [...$('lines').querySelectorAll('button')];
 let shout = 0;
 lines.forEach((b) =>
@@ -313,6 +314,7 @@ function listen() {
   addEventListener(
     'pointermove',
     (e) => {
+      if (!world) return;
       aim(e);
       if (e.pointerType === 'mouse') root.style.cursor = free(e) && world.pick(world.pointer.x, world.pointer.y) ? 'pointer' : '';
     },
@@ -326,7 +328,7 @@ function listen() {
     { passive: true },
   );
   addEventListener('click', (e) => {
-    if (!free(e)) return;
+    if (!world || !free(e)) return;
     aim(e);
     const what = world.pick(world.pointer.x, world.pointer.y);
     if (what === 'button') setStopped(!stopped);
@@ -336,7 +338,7 @@ function listen() {
     }
   });
   document.addEventListener('pointerleave', () => {
-    world.pointer.want = 0;
+    if (world) world.pointer.want = 0;
   });
 }
 
@@ -349,6 +351,26 @@ function webgl() {
   }
 }
 
+/** With the 3D, or with a photograph of the same desk. Whatever only makes sense with the 3D goes with it. */
+function scene(on) {
+  root.classList.toggle('ready', on);
+  root.classList.toggle('lit', on);
+  root.classList.toggle('still', !on);
+  for (const id of ['stop', 'lamp-line', 'lines-hint', 'foot-button']) $(id).hidden = !on;
+  for (const b of lines) b.disabled = !on;
+  measure();
+}
+
+/** No 3D here. The words and the demonstrations work the same. */
+function still() {
+  const was = world;
+  world = null;
+  scene(false);
+  bubble.hidden = true;
+  if (stopped) root.classList.toggle('stopped', (stopped = false));
+  if (was) setTimeout(() => was.dispose(), 1500); // once the photograph has faded in
+}
+
 async function start() {
   measure();
   addEventListener('resize', () => {
@@ -356,81 +378,84 @@ async function start() {
     measure();
   });
   document.fonts?.ready.then(measure);
+  requestAnimationFrame(frame);
   if (!webgl() || params.has('still')) {
-    root.classList.add('still');
+    still();
     return;
   }
   const loading = $('loading');
   loading.hidden = false;
   try {
     const { World } = await import('./world/world.js');
-    await document.fonts?.load('700 40px "Recursive Variable"').catch(() => {});
-    world = new World($('scene'), { labels: L, quality: params.get('q'), reduced: calm.matches });
-    world.stages = stages;
-    await world.load((k) => {
+    await document.fonts?.load('700 40px Besley').catch(() => {});
+    const w = new World($('scene'), { labels: L, quality: params.get('q'), reduced: calm.matches, tooSlow: still });
+    w.stages = stages;
+    await w.load((k) => {
       $('percent').textContent = `${Math.min(100, Math.round(k * 100))}%`;
     });
+    w.resize();
+    world = w;
   } catch (e) {
     console.error(e);
-    world = null;
     loading.hidden = true;
-    root.classList.add('still');
+    still();
     return;
   }
   loading.hidden = true;
   calm.addEventListener('change', () => {
-    world.reduced = calm.matches;
+    if (world) world.reduced = calm.matches;
   });
-  onScroll();
+  scene(true);
   world.at = world.goal;
   if (world.goal > 0) world.intro = 0;
-  root.classList.add('ready', 'lit');
-  stop.hidden = false;
-  $('lamp-line').hidden = false;
   listen();
-  setTimeout(() => world.switchLight(true), calm.matches ? 0 : 900);
+  setTimeout(() => world?.switchLight(true), calm.matches ? 0 : 900);
   if (params.has('debug')) Object.assign(window, { piko: { world, demo, setStopped, say, stages } });
+}
 
-  const h1 = document.querySelector('h1'),
-    p = world.pointer;
-  let last = performance.now(),
-    t = 0;
-  const frame = (now) => {
-    requestAnimationFrame(frame);
-    const ms = now - last,
-      dt = Math.min(0.05, ms / 1000);
-    last = now;
-    if (document.hidden) return;
-    if (!stopped) {
-      t += dt;
-      demo.tick(dt);
-    }
-    // after a while without a pointer the lamp goes back to Piko by itself
-    if (p.want && now - p.seen > 6000) p.want = 0;
-    p.active += ((p.want ?? 0) - p.active) * (1 - Math.exp(-(p.want ? 9 : 1.6) * dt));
-    how();
-    says(t, dt);
-    if (!stopped) hero(world.near === 0 ? (world.lit ?? 0) : 1, t);
-    if (world.update(dt)) {
-      world.render(dt);
-      world.frame(ms);
-    }
-    if (world.near === 0) {
-      const r = h1.getBoundingClientRect(),
-        s = world.lampOnScreen();
-      h1.style.setProperty('--lx', `${s.x - r.left}px`);
-      h1.style.setProperty('--ly', `${s.y - r.top}px`);
-    }
-    if (!bubble.hidden) {
-      if (now > bubbleUntil) bubble.hidden = true;
-      else {
-        const s = world.project(1.62, 0.12),
-          w = bubble.offsetWidth,
-          h = bubble.offsetHeight;
-        bubble.style.transform = `translate(${Math.min(innerWidth - w - 12, Math.max(12, s.x))}px, ${Math.max(70, s.y - h - 14)}px)`;
-      }
-    }
-  };
+/* ---- the clock: the demonstration runs on it with or without the 3D --------------------------------- */
+const h1 = document.querySelector('h1');
+let last = performance.now(),
+  t = 0;
+function frame(now) {
   requestAnimationFrame(frame);
+  const ms = now - last,
+    dt = Math.min(0.05, ms / 1000);
+  last = now;
+  if (document.hidden) return;
+  if (!stopped) {
+    t += dt;
+    demo.tick(dt);
+  }
+  how();
+  says(t, dt);
+  if (world) draw(now, ms, dt);
+}
+function draw(now, ms, dt) {
+  // after a while without a pointer the lamp goes back to Piko by itself
+  const p = world.pointer;
+  if (p.want && now - p.seen > 6000) p.want = 0;
+  p.active += ((p.want ?? 0) - p.active) * (1 - Math.exp(-(p.want ? 9 : 1.6) * dt));
+  if (!stopped) hero(world.near === 0 ? (world.lit ?? 0) : 1, t);
+  const moved = world.update(dt);
+  if (world.near === 0) {
+    const r = h1.getBoundingClientRect(),
+      s = world.lampOnScreen();
+    h1.style.setProperty('--lx', `${s.x - r.left}px`);
+    h1.style.setProperty('--ly', `${s.y - r.top}px`);
+  }
+  if (!bubble.hidden) {
+    if (now > bubbleUntil) bubble.hidden = true;
+    else {
+      const s = world.project(1.62, 0.12),
+        w = bubble.offsetWidth,
+        h = bubble.offsetHeight;
+      bubble.style.transform = `translate(${Math.min(innerWidth - w - 12, Math.max(12, s.x))}px, ${Math.max(70, s.y - h - 14)}px)`;
+    }
+  }
+  if (moved) {
+    world.render(dt);
+    world.frame(ms); // last: it may decide that this computer should not draw at all
+  }
 }
 start();

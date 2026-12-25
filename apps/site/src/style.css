@@ -1,14 +1,31 @@
-/* Night, paper, honey, one red button. Text sits straight on the scene; only things to sign are on paper. */
+/* Night, paper, honey, one red button. Text sits straight on the scene; what you press and what you sign is a
+   jar label. One typeface, Besley: heavy for titles, italic for asides and for the program's own words. */
+@import './label.css';
 @font-face {
-  font-family: 'Recursive Variable';
-  src: url('/fonts/recursive.woff2') format('woff2');
-  font-weight: 300 1000;
+  font-family: Besley;
+  src: url('/fonts/besley.woff2') format('woff2');
+  font-weight: 400 900;
   font-display: swap;
 }
 @font-face {
-  font-family: 'Recursive Variable';
-  src: url('/fonts/recursive-ext.woff2') format('woff2');
-  font-weight: 300 1000;
+  font-family: Besley;
+  src: url('/fonts/besley-italic.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: Besley;
+  src: url('/fonts/besley-ext.woff2') format('woff2');
+  font-weight: 400 900;
+  font-display: swap;
+  unicode-range: U+0100-017F;
+}
+@font-face {
+  font-family: Besley;
+  src: url('/fonts/besley-italic-ext.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: italic;
   font-display: swap;
   unicode-range: U+0100-017F;
 }
@@ -38,19 +55,16 @@ body {
   margin: 0;
   color: var(--paper);
   font:
-    420 clamp(1.0625rem, 0.98rem + 0.3vw, 1.25rem)/1.5 'Recursive Variable',
-    ui-rounded,
-    system-ui,
-    sans-serif;
-  font-variation-settings:
-    'CASL' 0.3,
-    'MONO' 0;
+    450 clamp(1.0625rem, 0.95rem + 0.27vw, 1.25rem)/1.5 Besley,
+    'Rockwell',
+    'Rockwell Nova',
+    Georgia,
+    serif;
   overflow-x: clip;
 }
 h1,
 h2,
 h3,
-h4,
 p,
 ul,
 ol,
@@ -60,31 +74,25 @@ dd {
   padding: 0;
 }
 h1,
-h2,
-h3,
-h4,
-.motto {
-  font-variation-settings:
-    'CASL' 1,
-    'MONO' 0;
+h2 {
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  line-height: 0.98;
   text-wrap: balance;
 }
-h1,
-h2,
-.motto {
-  font-weight: 900;
-  letter-spacing: -0.035em;
-  line-height: 0.98;
-}
 h1 {
-  font-size: clamp(2.9rem, 1.2rem + 5.4vw, 6.6rem);
+  font-size: clamp(2.7rem, min(1rem + 5.5vw, 17vh), 6.8rem);
+}
+/* the English line is longer: smaller letters keep it on three lines and the buttons on the first screen */
+:lang(en) > body h1 {
+  font-size: clamp(2.4rem, min(1rem + 4.6vw, 12.5vh), 5.7rem);
 }
 h2 {
-  font-size: clamp(2.3rem, 1.3rem + 3.3vw, 4.6rem);
+  font-size: clamp(2.3rem, 1.2rem + 3.4vw, 4.8rem);
 }
 h3 {
-  font-size: 1.35em;
-  font-weight: 780;
+  font-size: 1.3em;
+  font-weight: 800;
   letter-spacing: -0.015em;
   line-height: 1.2;
 }
@@ -95,21 +103,15 @@ ul,
 ol {
   list-style: none;
 }
-code {
-  font-variation-settings:
-    'CASL' 0,
-    'MONO' 1;
-  font-family: inherit;
-}
 a {
   color: inherit;
-  text-decoration-thickness: 0.08em;
+  text-decoration-thickness: 0.07em;
   text-underline-offset: 0.22em;
 }
 button,
 input {
   font: inherit;
-  font-variation-settings: inherit;
+  letter-spacing: inherit;
   color: inherit;
 }
 button {
@@ -121,7 +123,6 @@ button {
 :focus-visible {
   outline: 3px solid var(--honey-light);
   outline-offset: 4px;
-  border-radius: 4px;
 }
 main:focus,
 [tabindex='-1']:focus {
@@ -165,6 +166,11 @@ main:focus,
 .still .room {
   background-image: url('/still.webp');
 }
+@media (min-aspect-ratio: 1/1) {
+  .still .room {
+    background-position: left center; /* Piko a little further from the words */
+  }
+}
 .shade {
   z-index: -1;
   pointer-events: none;
@@ -178,10 +184,10 @@ main:focus,
   transition: opacity 0.7s ease;
 }
 .shade::before {
-  background: linear-gradient(90deg, rgb(8 6 4 / 0.84), rgb(8 6 4 / 0.62) 32%, transparent 58%);
+  background: linear-gradient(90deg, rgb(8 6 4 / 0.94), rgb(8 6 4 / 0.82) 31%, transparent 57%);
 }
 .shade::after {
-  background: linear-gradient(270deg, rgb(8 6 4 / 0.84), rgb(8 6 4 / 0.62) 32%, transparent 58%);
+  background: linear-gradient(270deg, rgb(8 6 4 / 0.94), rgb(8 6 4 / 0.82) 31%, transparent 57%);
 }
 [data-side='left'] .shade::before,
 [data-side='right'] .shade::after {
@@ -189,7 +195,7 @@ main:focus,
 }
 [data-side='foot'] .shade::before {
   opacity: 1;
-  background: rgb(8 6 4 / 0.66);
+  background: rgb(8 6 4 / 0.7);
 }
 
 .loading {
@@ -198,6 +204,7 @@ main:focus,
   left: var(--edge);
   bottom: 1.4rem;
   color: var(--dim);
+  font-style: italic;
   font-size: 0.95rem;
 }
 
@@ -219,13 +226,13 @@ main:focus,
 }
 .brand svg {
   display: block;
-  height: 2.9rem;
+  height: 3.4rem;
   width: auto;
   overflow: visible;
 }
 .top nav {
   display: flex;
-  gap: 1.6rem;
+  gap: 1.8rem;
   font-size: 1rem;
 }
 .top nav a {
@@ -249,42 +256,48 @@ main:focus,
   justify-content: flex-end;
 }
 #hero {
-  padding-top: 6.5rem;
+  padding-top: 7rem;
   padding-bottom: 6vh;
 }
 #get {
   margin-bottom: 14vh;
 }
 .words {
-  width: min(37rem, 43vw);
+  width: min(36rem, 41vw);
   pointer-events: auto;
 }
 .words > * + * {
-  margin-top: 1.25rem;
+  margin-top: 1.2rem;
 }
 .words > h2 + * {
-  margin-top: 1.6rem;
+  margin-top: 1.5rem;
 }
 #hero .words {
-  width: min(44rem, 47vw);
+  width: min(52rem, 52vw);
 }
-.lead {
-  font-size: 1.12em;
-  max-width: 34rem;
+#hero .words > * + * {
+  margin-top: 1.55rem;
 }
-.aside,
-.small {
+#hero h1 + * {
+  margin-top: 1.75rem;
+}
+#hero p {
+  max-width: 32.5rem;
+}
+.aside {
   color: var(--dim);
+  font-style: italic;
   font-size: 0.92em;
-  max-width: 34rem;
 }
 /* on the first screen the lamp goes where the pointer goes: a soft shadow keeps the small print readable in full light */
-#hero .aside,
-#hero .small {
+#hero .aside {
   width: fit-content;
   color: var(--paper);
   background: rgb(8 6 4 / 0.5);
   box-shadow: 0 0 1.1em 0.7em rgb(8 6 4 / 0.5);
+}
+#hero #lamp-line {
+  margin-top: 0.35rem;
 }
 
 .lit h1 {
@@ -293,57 +306,46 @@ main:focus,
   background-clip: text;
   -webkit-background-clip: text;
   /* room for the tail of a g: the light stops where the box does */
-  padding-bottom: 0.16em;
-  margin-bottom: -0.16em;
+  padding-bottom: 0.2em;
+  margin-bottom: -0.2em;
 }
 
-/* things you press: honey that gives under the finger */
+/* things you press: a small jar label */
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.9rem 1.5rem;
+  gap: 0.9rem 1.6rem;
 }
 .press,
 .refuse {
   display: inline-block;
-  border: 0;
-  padding: 0.72em 1.25em 0.78em;
-  border-radius: 1.05em 1.15em 1.25em 1.1em / 1.15em 1.05em 1.3em 1.25em;
-  font-weight: 760;
-  font-variation-settings:
-    'CASL' 1,
-    'MONO' 0;
-  line-height: 1.15;
-  text-decoration: none;
-  cursor: pointer;
-  transition:
-    transform 0.45s cubic-bezier(0.2, 2.6, 0.4, 0.7),
-    background-color 0.2s,
-    box-shadow 0.2s;
-}
-.press {
+  padding: 0 0.55em 0.05em;
+  background: none;
+  border: 16px solid transparent;
+  border-image: var(--label-press) 16 fill;
   color: var(--ink);
-  background: var(--honey);
-  box-shadow:
-    inset 0 -0.32em 0 #cf6f0c,
-    inset 0 0.16em 0 var(--honey-light);
+  font-weight: 750;
+  line-height: 1.5;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
 }
 .press:hover {
-  background: #ffb636;
+  border-image-source: var(--label-hover);
 }
 .refuse {
-  color: var(--ink);
-  background: transparent;
-  box-shadow: inset 0 0 0 2px var(--ink);
-}
-.refuse:hover {
-  background: rgb(26 10 3 / 0.09);
+  border-image-source: var(--label-line);
 }
 .press:active,
 .refuse:active {
-  transform: scale(1.05, 0.86);
-  transition-duration: 0.06s;
+  translate: 0 2px;
+}
+.press:disabled {
+  color: var(--paper);
+  border-image-source: var(--label-line-paper);
+  opacity: 0.5;
+  cursor: default;
 }
 .plain,
 .switch {
@@ -351,9 +353,12 @@ main:focus,
   border: 0;
   padding: 0.3em 0;
   text-decoration: underline;
-  text-decoration-color: rgb(243 230 207 / 0.4);
-  text-decoration-thickness: 0.08em;
+  text-decoration-color: rgb(243 230 207 / 0.45);
+  text-decoration-thickness: 0.07em;
   text-underline-offset: 0.25em;
+}
+.switch {
+  font-style: inherit;
 }
 .plain:hover,
 .switch:hover {
@@ -378,7 +383,7 @@ main:focus,
   border: 0;
   background: none;
   font-size: 1rem;
-  font-weight: 640;
+  font-weight: 650;
   white-space: nowrap;
   text-shadow:
     0 0 10px #000,
@@ -426,16 +431,11 @@ main:focus,
   padding: 0.35em 0.75em 0.42em;
   background: var(--paper);
   color: var(--ink);
-  font-weight: 700;
-  font-variation-settings:
-    'CASL' 1,
-    'MONO' 0;
-  font-size: 1.1rem;
-  line-height: 1.25;
+  font-weight: 650;
+  font-size: 1.05rem;
+  line-height: 1.3;
   max-width: 17rem;
   box-shadow: 0 0.5rem 1.4rem rgb(0 0 0 / 0.5);
-  rotate: -2.5deg;
-  transform-origin: 10% 100%;
   pointer-events: none;
   will-change: transform;
 }
@@ -449,223 +449,155 @@ main:focus,
   border-top-color: var(--paper);
 }
 
-/* the request, the only thing on paper */
-.paper {
-  background: linear-gradient(100deg, #f7ecd8, #eadbbf);
-  color: var(--ink);
-  box-shadow:
-    0 1.4rem 3rem rgb(0 0 0 / 0.55),
-    0 0 5rem rgb(255 190 90 / 0.13);
-}
-.request {
-  scroll-margin-block: 1.75rem; /* the sheet never touches the edge of the screen */
+/* what you sign: a big jar label */
+.sheet {
+  scroll-margin-block: 1.75rem; /* it never touches the edge of the screen */
   position: relative;
   z-index: 1;
-  padding: 1.3rem 1.5rem 1.5rem;
-  rotate: -0.7deg;
-  width: min(100%, 31rem);
+  width: min(100%, 32rem);
+  padding: 0.35rem 0.7rem 0.6rem;
+  border: 28px solid transparent;
+  border-image: var(--label-sheet) 28 fill;
+  color: var(--ink);
+  text-align: center;
+  filter: drop-shadow(0 1rem 1.8rem rgb(0 0 0 / 0.6));
 }
-.request h3,
-.request h4 {
-  font-size: 1.75rem;
+.sheet h3 {
+  font-size: 2.6rem;
   font-weight: 900;
   letter-spacing: -0.03em;
+  line-height: 1;
 }
-.request dl {
-  margin: 0.8rem 0 1.3rem;
-  font-size: 0.98em;
+.sheet > * + * {
+  margin-top: 0.8rem;
 }
-.request dl > div {
+.sheet .actions {
+  justify-content: center;
+  margin-top: 1.2rem;
+}
+.sheet dl {
+  text-align: left;
+}
+.sheet dl > div {
   display: grid;
-  grid-template-columns: 9.5rem 1fr;
+  grid-template-columns: 7.5rem 1fr;
   gap: 0.8rem;
-  padding: 0.42rem 0;
-  border-top: 1px solid rgb(26 10 3 / 0.22);
+  padding: 0.16rem 0;
 }
-.request dt {
+.sheet dt {
+  font-style: italic;
   color: #5a4326;
 }
-.request dd {
-  font-weight: 640;
+.sheet dd {
+  font-weight: 650;
   overflow-wrap: anywhere;
 }
-.request .plain {
-  text-decoration-color: rgb(26 10 3 / 0.4);
+.sheet #p-sum {
+  font-size: 0.8em;
+  line-height: 1.4;
+  padding-top: 0.25em;
+  font-weight: 500;
 }
-.paper :focus-visible {
+.sheet :focus-visible {
   outline-color: var(--red-dark);
 }
-#p-sum {
-  font-variation-settings:
-    'CASL' 0,
-    'MONO' 1;
-  font-size: 0.78em;
-  font-weight: 520;
-}
 
-/* five steps */
+/* how it works: one paragraph, and the sentence that is happening lights up */
 .ask label {
   display: block;
-  font-weight: 640;
+  font-style: italic;
+  color: var(--dim);
 }
 .ask-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.9rem;
-  margin-top: 0.5rem;
+  align-items: center;
+  gap: 0.9rem 1.1rem;
 }
 .ask input {
   flex: 1 1 13rem;
   min-width: 0;
-  padding: 0.6em 0.2em;
+  padding: 0.4em 0;
   background: none;
   border: 0;
-  border-bottom: 3px solid var(--paper);
+  border-bottom: 2px solid var(--paper);
   border-radius: 0;
-  font-size: 1.15em;
-  font-weight: 640;
+  font-size: 1.2em;
+  font-weight: 600;
 }
 .ask input:focus-visible {
   outline: none;
   border-color: var(--honey);
 }
-.steps {
-  counter-reset: step;
-}
 .steps > li {
-  position: relative;
-  padding: 0 0 1.05rem 3.1rem;
-  counter-increment: step;
-  transition: color 0.3s;
+  display: inline;
+  transition: color 0.35s;
 }
-.steps > li::before {
-  content: counter(step);
-  position: absolute;
-  left: 0;
-  top: 0.05em;
-  width: 1.75em;
-  height: 1.75em;
-  display: grid;
-  place-items: center;
-  font-weight: 860;
-  font-variation-settings:
-    'CASL' 1,
-    'MONO' 0;
-  border-radius: 46% 54% 50% 50% / 52% 50% 50% 48%;
-  background: #3a2c19;
-  color: var(--paper);
-  transition:
-    background-color 0.25s,
-    scale 0.5s cubic-bezier(0.2, 2.6, 0.4, 0.7);
+.steps.running > li {
+  color: #97866a;
 }
-.steps > li:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: 0.83em;
-  top: 1.95em;
-  bottom: 0.1em;
-  width: 3px;
-  background: #3a2c19;
+.steps.running > .now {
+  color: var(--honey-light);
 }
-.steps > .yours::before {
-  background: var(--red);
-}
-.steps h3 {
-  line-height: 1.45;
-}
-.steps > li > p {
-  max-width: 30rem;
-}
-.steps.running > li:not(.now) {
+.steps.running > .past {
   color: var(--dim);
 }
-.steps > li.now::before {
-  background: var(--honey);
-  color: var(--ink);
-  scale: 1.14;
-}
-.steps > li.past::before {
-  background: #a4640f;
-}
-.steps .request {
-  margin: 1rem 0 0.4rem -3.1rem;
-  width: min(100% + 3.1rem, 30rem);
-}
 .outcome {
-  font-weight: 640;
+  font-weight: 650;
 }
 .outcome:empty {
   display: none;
 }
 
-/* trouble */
-.troubles {
-  border-top: 1px solid rgb(243 230 207 / 0.28);
+/* when it does not work: the cases are words in a sentence, the answer appears below */
+.try {
+  font-size: 1.3em;
+  line-height: 1.5;
 }
-.troubles details {
-  border-bottom: 1px solid rgb(243 230 207 / 0.28);
+.try button {
+  display: inline;
+  padding: 0;
+  background: none;
+  border: 0;
+  font-weight: 750;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--honey);
+  text-decoration-thickness: 0.09em;
+  text-underline-offset: 0.2em;
 }
-.troubles summary {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  padding: 0.62rem 0;
-  font-size: 1.12em;
-  font-weight: 700;
-  font-variation-settings:
-    'CASL' 1,
-    'MONO' 0;
-  cursor: pointer;
-  list-style: none;
-}
-.troubles summary::-webkit-details-marker {
-  display: none;
-}
-.troubles summary::before {
-  content: '';
-  flex: none;
-  width: 1.15em;
-  height: 0.72em;
-  border-radius: 50% 50% 38% 38% / 78% 78% 26% 26%;
-  background: #6d5836;
-  transition:
-    background-color 0.2s,
-    translate 0.2s;
-}
-.troubles summary:hover::before {
-  background: #b0140d;
-}
-.troubles [open] summary::before {
-  background: var(--red);
-  translate: 0 0.14em;
-}
-.troubles details p {
-  padding: 0 0 0.75rem 1.95rem;
-}
-.troubles code {
+.try button:hover,
+.try [aria-pressed='true'] {
   color: var(--honey-light);
-  font-size: 0.86em;
-  overflow-wrap: anywhere;
 }
-.honest {
-  display: grid;
-  gap: 0.7rem;
+.answers > div + div {
+  margin-top: 1rem;
 }
-.honest li {
-  padding-left: 1.4rem;
-  text-indent: -1.4rem;
+.answers i {
+  color: var(--dim);
 }
-.honest li::before {
-  content: '';
-  display: inline-block;
-  width: 0.7rem;
-  height: 3px;
-  margin-right: 0.7rem;
-  vertical-align: 0.3em;
-  background: var(--honey);
+/* room for the longest answer, so the page does not jump */
+.answers.one {
+  min-height: 6em;
+}
+.answers.one > div {
+  margin-top: 0;
+}
+.answers.one b {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#limits h3 {
+  margin-top: 1.8rem;
+}
+#limits h3 + p {
+  margin-top: 0.6rem;
 }
 
-/* four ways to help: one screen each, the lamp moves to the right object */
+/* what it does: one screen each, the lamp moves to the right object */
 .modes {
   margin-top: 12vh !important;
 }
@@ -677,59 +609,65 @@ main:focus,
   padding-bottom: 14vh;
 }
 .modes h3 {
-  font-size: clamp(1.6rem, 1.1rem + 1.5vw, 2.5rem);
-  font-weight: 860;
-  margin-bottom: 0.6rem;
+  font-size: clamp(1.7rem, 1.1rem + 1.6vw, 2.7rem);
+  font-weight: 850;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  margin-bottom: 0.7rem;
 }
 
-/* what it says */
+/* what it says: a phrasebook, the original on the left and the meaning on the right */
+#says .words {
+  width: min(44rem, 52vw);
+}
+#says .words > p {
+  max-width: 34rem;
+}
 .lines button {
-  display: block;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 1.6rem;
+  align-items: baseline;
   width: 100%;
+  padding: 0.55rem 0;
   text-align: left;
-  padding: 0.7rem 0;
+  line-height: 1.4;
   background: none;
   border: 0;
-  border-top: 1px solid rgb(243 230 207 / 0.28);
 }
-.lines code {
-  display: block;
-  font-size: 0.86em;
+.lines button:disabled {
+  cursor: default;
+}
+.lines i {
   color: var(--dim);
+  font-size: 0.95em;
+  text-align: right;
+  text-wrap: balance;
 }
 .lines span {
-  display: block;
-  margin-top: 0.15rem;
-  font-size: 1.14em;
-  font-weight: 700;
-  font-variation-settings:
-    'CASL' 1,
-    'MONO' 0;
-  line-height: 1.3;
+  font-weight: 600;
+  text-wrap: pretty;
 }
-.lines button:hover span,
+.lines button:enabled:hover span,
 .lines [aria-pressed='true'] span {
   color: var(--honey-light);
 }
 
-#lamp-line {
-  margin-top: 0.3rem;
-}
-
 #home .words {
-  width: min(31rem, 40vw);
+  width: min(33rem, 40vw);
 }
 
 .foot {
   position: relative;
   padding: 20vh var(--edge) 7rem;
-  max-width: 60rem;
+  max-width: 44rem;
 }
 .foot > * + * {
-  margin-top: 1.2rem;
+  margin-top: 1.1rem;
 }
-.motto {
-  font-size: clamp(2.6rem, 1.2rem + 5vw, 6rem);
+#foot-button {
+  font-size: 1.35em;
+  line-height: 1.4;
 }
 
 /* narrow screens: the scene stays at the top, the words scroll underneath it */
@@ -764,7 +702,7 @@ main:focus,
     font-size: 0.95rem;
   }
   .brand svg {
-    height: 2.4rem;
+    height: 2.6rem;
   }
   .bubble {
     z-index: 7;
@@ -795,19 +733,31 @@ main:focus,
   }
   .words,
   #hero .words,
+  #says .words,
   #home .words {
     width: min(100%, 40rem);
   }
+  #hero .words > * + * {
+    margin-top: 1.1rem;
+  }
   h1 {
-    font-size: clamp(2.5rem, 11.6vw, 5rem);
+    font-size: clamp(2.3rem, 11vw, 5rem);
   }
-  .steps .request {
-    margin-left: 0;
-    width: 100%;
+  :lang(en) > body h1 {
+    font-size: clamp(2.05rem, 10vw, 4.6rem);
   }
-  .request dl > div {
+  .sheet {
+    padding-inline: 0;
+  }
+  .sheet dl > div {
     grid-template-columns: 1fr;
     gap: 0;
+  }
+  .lines button {
+    grid-template-columns: 1fr;
+  }
+  .lines i {
+    text-align: left;
   }
   .stop,
   [data-side='right'] .stop {
@@ -831,10 +781,22 @@ main:focus,
     scroll-margin-top: calc(var(--stage) + 1rem);
   }
 }
+/* very short phones: a little less scene, so the button stays on the first screen */
+@media (max-aspect-ratio: 95/100) and (max-height: 620px) {
+  :root {
+    --stage: 38svh;
+  }
+}
+@media (max-width: 1100px) {
+  .answers.one {
+    min-height: 7.5em;
+  }
+}
 /* phones held sideways: less air, smaller letters */
 @media (min-aspect-ratio: 95/100) and (max-height: 520px) {
-  h1 {
-    font-size: 2.6rem;
+  h1,
+  :lang(en) > body h1 {
+    font-size: 2.3rem;
   }
   h2 {
     font-size: 2.1rem;
@@ -844,6 +806,13 @@ main:focus,
   }
   .scene {
     padding-block: 4.5rem 3rem;
+  }
+  #hero {
+    padding-block: 4.2rem 1rem;
+  }
+  #hero .words > * + *,
+  #hero h1 + * {
+    margin-top: 0.8rem;
   }
   .stop-cap {
     scale: 0.85;
@@ -887,6 +856,10 @@ main:focus,
   }
   .press,
   .refuse,
+  .sheet {
+    border: 2px solid;
+    border-image: none;
+  }
   .stop {
     border: 2px solid;
   }

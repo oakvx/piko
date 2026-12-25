@@ -25,6 +25,22 @@ for (const lang of ['en', 'it']) {
     });
   });
 
+  test(`${lang}: every case that stops Piko can be picked and has an answer`, () => {
+    const names = (attr) => [...html.matchAll(new RegExp(`data-${attr}="(\\w+)"`, 'g'))].map((m) => m[1]);
+    assert.deepEqual(names('trouble').sort(), names('answer').sort());
+    assert.equal(names('trouble').length, 6);
+    assert.doesNotMatch(html.split('<script')[0], /\{\w+\}/, 'a placeholder was left in the page');
+    for (const k of names('trouble')) assert.match(main, new RegExp(`\\b${k}: \\{`), k);
+  });
+
+  test(`${lang}: whatever needs the 3D scene waits for it`, () => {
+    const waiting = JSON.parse(/for \(const id of (\[.*?\])\) \$\(id\)\.hidden = !on/.exec(main)[1].replaceAll("'", '"'));
+    for (const id of ['stop', 'lines-hint', 'foot-button']) assert.ok(waiting.includes(id), id);
+    for (const id of waiting) assert.match(html, new RegExp(`id="${id}"[^>]* hidden>`), id);
+    const lines = /id="lines">(.*?)<\/ul>/s.exec(html)[1];
+    assert.equal([...lines.matchAll(/<button/g)].length, [...lines.matchAll(/<button[^>]* disabled>/g)].length);
+  });
+
   test(`${lang}: labels survive the trip through HTML`, () => {
     const json = /<script type="application\/json" id="labels">(.*?)<\/script>/s.exec(html)[1];
     assert.equal(JSON.parse(json).lang, lang);
