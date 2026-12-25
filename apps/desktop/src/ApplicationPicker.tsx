@@ -95,27 +95,23 @@ export default function ApplicationPicker({
   }}>
     <section className="app-picker" role="dialog" aria-modal="true" aria-labelledby="app-picker-title">
       <header className="app-picker-head">
-        <div><span className="picker-kicker">PIKO / WINDOW SWITCHER</span>
-          <h2 id="app-picker-title">Dove vuoi lavorare?</h2>
-          <p>Seleziona un'applicazione, non un processo. Piko riconoscerà la finestra autorizzata.</p>
+        <div><h2 id="app-picker-title">Which window?</h2>
+          <p>I will see only the one you choose.</p>
         </div>
-        <button className="picker-close" type="button" onClick={onClose} aria-label="Chiudi selezione">×</button>
+        <button className="picker-close" type="button" onClick={onClose} aria-label="Close">×</button>
       </header>
       <div className="picker-search-row">
-        <label className="picker-search">
-          <span aria-hidden="true">⌕</span>
-          <input ref={inputRef} type="search" aria-label="Cerca applicazioni e finestre"
-            value={query} onChange={e => { setQuery(e.target.value); setExpanded(null); }}
-            placeholder="Cerca Firefox, Blocco note, Discord…" />
-        </label>
-        <button className="picker-refresh" onClick={onRefresh} type="button"
-          disabled={fetching || busy} aria-label="Aggiorna elenco">↻</button>
+        <input ref={inputRef} type="search" aria-label="Search applications and windows"
+          value={query} onChange={e => { setQuery(e.target.value); setExpanded(null); }}
+          placeholder="Search Firefox, Notepad, Discord…" />
+        <button className="quiet-button" onClick={onRefresh} type="button"
+          disabled={fetching || busy}>{fetching ? 'Reading…' : 'Refresh'}</button>
       </div>
-      <nav className="picker-tabs" aria-label="Tipo applicazione">
-        <button type="button" className={tab === 'open' ? 'is-active' : ''}
-          onClick={() => { setTab('open'); setQuery(''); }}>Finestre aperte <span>{windows.length}</span></button>
-        <button type="button" className={tab === 'installed' ? 'is-active' : ''}
-          onClick={() => { setTab('installed'); setQuery(''); }}>Applicazioni installate <span>{installed.length}</span></button>
+      <nav className="picker-tabs" aria-label="Where to look">
+        <button type="button" aria-current={tab === 'open' ? 'true' : undefined}
+          onClick={() => { setTab('open'); setQuery(''); }}>Open windows ({windows.length})</button>
+        <button type="button" aria-current={tab === 'installed' ? 'true' : undefined}
+          onClick={() => { setTab('installed'); setQuery(''); }}>Installed applications ({installed.length})</button>
       </nav>
       <div className="picker-scroll">
         {tab === 'open' && (groups.length ? <div className="picker-groups">
@@ -126,48 +122,42 @@ export default function ApplicationPicker({
               <button className="picker-group-toggle" type="button"
                 onClick={() => setExpanded(open ? null : group.exe)}
                 aria-expanded={open} disabled={busy}>
-                <span className="picker-app-icon" aria-hidden="true">{group.name.charAt(0).toUpperCase()}</span>
                 <span className="picker-app-summary"><strong>{group.name}</strong>
-                  <small>{group.windows.length} {group.windows.length === 1 ? 'finestra aperta' : 'finestre aperte'}</small>
+                  <small>{group.windows.length} {group.windows.length === 1 ? 'open window' : 'open windows'}</small>
                 </span>
-                {suggested.includes(group.exe) && <span className="picker-hint">Suggerita</span>}
-                <span className="picker-chevron" aria-hidden="true">{open ? '⌃' : '⌄'}</span>
+                {suggested.includes(group.exe) && <span className="picker-hint">Suggested</span>}
+                <span className="picker-chevron" aria-hidden="true" />
               </button>
               {open && <div className="picker-window-list">
                 {group.windows.map(item => <button type="button"
                   className={`picker-window${chosen?.window_handle === item.window_handle ? ' picker-window--selected' : ''}`}
                   key={item.window_handle} disabled={busy} onClick={() => onSelect(item)}>
-                  <span className="picker-window-symbol" aria-hidden="true">▣</span>
-                  <span><strong>{item.title}</strong><small>{item.is_foreground ? 'In primo piano' : 'Pronta in background'}</small></span>
-                  <span className="picker-select-mark" aria-hidden="true">{chosen?.window_handle === item.window_handle ? '✓' : '→'}</span>
+                  <strong>{item.title}</strong><small>{chosen?.window_handle === item.window_handle ? 'Chosen' : item.is_foreground ? 'In front' : 'In the background'}</small>
                 </button>)}
               </div>}
             </article>;
           })}
-        </div> : <div className="picker-empty"><strong>Nessuna finestra corrispondente.</strong>
-          <p>Avvia un'applicazione oppure scegli tra quelle installate.</p>
-          <button type="button" onClick={() => { setTab('installed'); setQuery(''); }}>Cerca tra le installate</button>
+        </div> : <div className="picker-empty"><strong>No window matches.</strong>
+          <p>Start an application, or look among the installed ones.</p>
+          <button type="button" className="quiet-button" onClick={() => { setTab('installed'); setQuery(''); }}>Look among the installed ones</button>
         </div>)}
         {tab === 'installed' && (installedFiltered.length ? <div className="picker-installed">
           {installedFiltered.map(app => <div className="picker-install-row" key={app.id}>
-            <span className="picker-app-icon" aria-hidden="true">{app.name.charAt(0).toUpperCase()}</span>
-            <span className="picker-app-summary"><strong>{app.name}</strong><small>Menu Start di Windows</small></span>
+            <span className="picker-app-summary"><strong>{app.name}</strong><small>Windows Start menu</small></span>
             {confirmLaunch === app.id ? <div className="picker-launch-confirm">
-              <span>Aprire {app.name}?</span>
-              <button type="button" disabled={busy} onClick={() => { setConfirmLaunch(null); onLaunch(app.id); }}>Conferma</button>
-              <button type="button" disabled={busy} onClick={() => setConfirmLaunch(null)}>Annulla</button>
-            </div> : <button type="button" className="picker-launch" disabled={busy}
-              onClick={() => setConfirmLaunch(app.id)}>Apri</button>}
+              <span>Open {app.name}?</span>
+              <button type="button" className="quiet-button" disabled={busy} onClick={() => { setConfirmLaunch(null); onLaunch(app.id); }}>Open it</button>
+              <button type="button" className="link-button" disabled={busy} onClick={() => setConfirmLaunch(null)}>Cancel</button>
+            </div> : <button type="button" className="quiet-button" disabled={busy}
+              onClick={() => setConfirmLaunch(app.id)}>Open</button>}
           </div>)}
-        </div> : <div className="picker-empty"><strong>Nessuna app trovata.</strong>
-          <p>L'elenco include i collegamenti del menu Start. Alcune app portatili potrebbero non comparire.</p>
+        </div> : <div className="picker-empty"><strong>No application found.</strong>
+          <p>The list holds the shortcuts of the Start menu. Some portable apps may be missing.</p>
         </div>)}
       </div>
       <footer className="picker-footer">
-        <div className="picker-privacy">Solo nomi e titoli delle finestre locali. Nessuno screenshot viene acquisito.</div>
-        <button type="button" className="picker-aim" onClick={onPick} disabled={busy}>
-          <span aria-hidden="true">⊕</span> Seleziona cliccando una finestra
-        </button>
+        <p className="note">Only window names and titles. No screenshot is taken.</p>
+        <button type="button" className="primary-button" onClick={onPick} disabled={busy}>Choose by clicking a window</button>
       </footer>
     </section>
   </div>;

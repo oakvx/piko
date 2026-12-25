@@ -33,7 +33,7 @@ export class PikoClient {
       return response.json() as Promise<T>;
     } catch (error) {
       if (controller.signal.aborted) {
-        throw new Error('La richiesta locale ha superato il tempo massimo. Controlla lo stato della sessione prima di riprovare.');
+        throw new Error('The local request took too long. Check the state of the session before you try again.');
       }
       if (error instanceof TypeError) throw new Error(`Cannot reach the Piko backend at ${this.origin}.`);
       throw error;
@@ -154,13 +154,13 @@ export class PikoClient {
       if (current.state === 'waiting_for_user') return current;
       if (current.state === 'failed' || current.state === 'cancelled') {
         throw new Error(current.error ||
-          'La pianificazione locale non è riuscita. Nessuna azione è stata eseguita.');
+          'Local planning failed. No action was performed.');
       }
       if (current.state === 'executing' || current.state === 'completed') {
-        throw new Error('La sessione è già stata eseguita senza una nuova approvazione.');
+        throw new Error('This session has already run without a new approval.');
       }
     }
-    throw new Error('Il modello locale sta impiegando troppo tempo. La pianificazione potrebbe essere ancora in corso: controlla la sessione prima di riprovare.');
+    throw new Error('The local model is taking too long. Planning may still be running: check the session before you try again.');
   }
   execute(id: string, revision?: number) { return this.request(`/sessions/${id}/execute`, { method: 'POST', ...(revision === undefined ? {} : { body: JSON.stringify({ route_revision: revision }) }) }); }
   pause(id: string) { return this.request(`/sessions/${id}/pause`, { method: 'POST' }); }

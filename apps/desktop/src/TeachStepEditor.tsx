@@ -49,10 +49,10 @@ export default function TeachStepEditor({
   };
 
   if (!plan) {
-    return <p className="operation-note operation-note--error">Invalid procedure JSON. Restore a valid plan in Advanced JSON to use the guided editor.</p>;
+    return <p className="inline-error">Invalid procedure JSON. Restore a valid plan in Advanced JSON to use the guided editor.</p>;
   }
   return (
-    <div className="teach-review-editor" aria-label="Guided Teach correction">
+    <div className="step-editor" role="group" aria-label="Guided Teach correction">
       <datalist id="teach-reviewed-uia-targets">
         {targets.map(target => <option key={target.automation_id} value={target.automation_id} label={target.control_type} />)}
       </datalist>
@@ -62,10 +62,10 @@ export default function TeachStepEditor({
       <label htmlFor="teach-reviewed-explanation">Explain what you demonstrated</label>
       <textarea id="teach-reviewed-explanation" rows={2} maxLength={2000} value={plan.explanation}
         onChange={event => edit(next => { next.explanation = event.target.value; })} required />
-      <p className="operation-note">Only UIA selectors actually seen during your authorized recording are accepted. No password characters were recorded. You must supply expected outcomes yourself.</p>
+      <p className="note">Only UIA selectors actually seen during your authorized recording are accepted. No password characters were recorded. You must supply expected outcomes yourself.</p>
       {plan.actions.map((step, index) => {
         const parameter = step.text?.match(/^\{\{([a-z][a-z0-9_]{0,31})\}\}$/)?.[1] ?? '';
-        return <fieldset className="teach-step-editor" key={index}>
+        return <fieldset className="step" key={index}>
           <legend>Step {index + 1}</legend>
           <label htmlFor={`teach-kind-${index}`}>Action</label>
           <select id={`teach-kind-${index}`} value={step.kind}
@@ -141,13 +141,13 @@ export default function TeachStepEditor({
             <input id={`teach-outcome-${index}`} maxLength={2000}
               value={typeof step.expected.value === 'string' ? step.expected.value : ''}
               onChange={event => edit(next => { next.actions[index].expected.value = event.target.value; })} required />}
-          <button type="button" className="system-secondary" onClick={() => edit(next => { next.actions.splice(index, 1); })}>Remove step</button>
+          <button type="button" className="link-button" onClick={() => edit(next => { next.actions.splice(index, 1); })}>Remove step</button>
         </fieldset>;
       })}
-      <div className="execution-controls">
-        <button type="button" className="system-secondary" disabled={plan.actions.length >= 12}
+      <div className="buttons">
+        <button type="button" className="quiet-button" disabled={plan.actions.length >= 12}
           onClick={() => addStep('ui.click')}>Add selection</button>
-        <button type="button" className="system-secondary" disabled={plan.actions.length >= 12}
+        <button type="button" className="quiet-button" disabled={plan.actions.length >= 12}
           onClick={() => addStep('ui.set_text')}>Add parameterized text entry</button>
       </div>
     </div>
