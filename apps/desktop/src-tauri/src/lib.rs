@@ -91,6 +91,9 @@ pub fn run() {
                     .sidecar("piko-agent")?
                     .args(["serve", "--port", &port.to_string()])
                     .env("PIKO_CONTROL_TOKEN", &token)
+                    // The packed engine is two processes, an unpacker and Python itself.
+                    // End them together, or Python outlives the window.
+                    .set_process_group(true)
                     .spawn()?;
                 // Drain stderr/stdout without forwarding sensitive output to the UI.
                 tauri::async_runtime::spawn(async move {
