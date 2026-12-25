@@ -7,7 +7,7 @@ Use focused commits (`feat:`, `fix:`, `test:`, `docs:`). Preserve permission bou
 1. Open one issue or use an existing one when the change needs discussion.
 2. Keep each commit focused on a real change, not on activity metrics. Explain the behavior in the commit message.
 3. Add automated tests for code changes and run `python -m pytest -q` plus `python scripts/ci/check_docs.py`.
-4. Run TypeScript checks for Workfield changes. Distinguish hosted Windows tests from Windows 10/11 hardware validation.
+4. Run TypeScript checks for Workfield changes. Distinguish hosted Windows tests from Windows 10/11 hardware validation. For the website run `npm test` and `npm run build` in `apps/site`. After changing the mark or a colour, run `npm run brand` there and commit what it writes.
 5. Open a pull request and complete the acceptance and permission-boundary checklist before merging to `main`.
 6. Check Actions after merge: only a green, verified `main` build may produce a new installer prerelease.
 
