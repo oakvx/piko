@@ -12,12 +12,12 @@
   "app": {
     "windows": [
       {
-        "title": "Piko \u00b7 Workfield",
+        "title": "Piko",
         "width": 1380,
         "height": 850,
         "minWidth": 390,
         "minHeight": 280,
-        "backgroundColor": "#09080e"
+        "backgroundColor": "#0d0a07"
       }
     ],
     "security": {
