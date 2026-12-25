@@ -25,6 +25,7 @@
 - Add **Reject** next to **Approve and run** for every route that waits for review. It cancels the session through the existing stop endpoint; nothing is dispatched.
 - Show that the bundled backend is starting, instead of asking an installed app's user for a token.
 - Fix: closing the installed app left its backend running. The packed backend is two processes, one that unpacks and Python itself, and only the first was ended. Both end now, and the installer check on Windows waits for both before it closes the window.
+- Update `serde_json` to 1.0.157 in the desktop app, for RUSTSEC-2026-0649, 0650 and 0659.
 - Describe the five lenses and the current interface rules in `docs/architecture/WORKFIELD.md`.
 
 **Verification:** the site and the desktop interface were tested in Chromium on Linux, the interface against a simulated backend. An installer built from this branch was installed, opened, closed and removed under Wine 11 with Microsoft's WebView2 runtime and the backend of the last published preview; that is where the leftover backend showed up. For that run the file-drop hook was switched off, because Wine cannot handle it. The Python tests also pass with Windows Python 3.11. The 3D scene was only drawn in software: its weight is measured, its speed on a real graphics card is not. Nothing here has been checked on a physical Windows 10/11 computer.
