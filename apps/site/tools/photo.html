@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- The photo booth: `npm run photos` opens this page once per picture. Development only, never published. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>…</title>
+    <style>
+      @font-face { font-family: 'Recursive Variable'; src: url('/fonts/recursive.woff2'); font-weight: 300 1000; }
+      html, body { margin: 0; background: #0d0a07; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+      .words { position: absolute; inset: 0 auto 0 0; display: flex; flex-direction: column; justify-content: center; gap: 3.2vh; padding-left: 5.6vw; color: #f3e6cf; font: 900 7.2vw/0.98 'Recursive Variable'; font-variation-settings: 'CASL' 1; letter-spacing: -0.035em; }
+      .words::before { content: ''; position: absolute; z-index: -1; inset: 0 -30vw 0 0; background: linear-gradient(90deg, rgb(8 6 4 / 0.8) 25%, transparent); }
+      .words svg { display: block; height: var(--mark); width: auto; align-self: flex-start; overflow: visible; }
+      .words p { margin: 0; max-width: var(--max); font-size: var(--size); text-wrap: balance; }
+      .words small { font-size: 0.36em; font-weight: 560; letter-spacing: -0.01em; line-height: 1.35; display: block; margin-top: 0.8em; color: #d9c7a4; }
+    </style>
+  </head>
+  <body>
+    <canvas></canvas>
+    <script type="module">
+      import { LANGS } from '/src/content/index.js';
+      import { wordmark } from '/src/wordmark.js';
+      import { INDEX } from '/src/world/stations.js';
+      import { World } from '/src/world/world.js';
+
+      const wave = { right: 'raise', wave: true, mood: { smile: 1 } };
+      const ask = { right: 'raise', mood: { wide: 1.06 }, look: [0.4, 1.5, 7] };
+      const HERO = 'It only sees where you shine the light.';
+      const SHOTS = {
+        still: { at: 'hero', act: wave },
+        'social-en': { at: 'hero', act: wave, text: HERO, mark: '15vh', size: '6.1vw', max: '45vw' },
+        'social-it': { at: 'hero', act: wave, text: LANGS.it.hero.title, mark: '15vh', size: '6.6vw', max: '45vw' },
+        banner: { at: 'hero', act: { ...wave, cam: { at: [-0.7, 1.35, 5.2], to: [-0.95, 0.98, 0] } }, text: '<small>The Windows agent that asks before it touches.</small>', mark: '38vh', size: '5.2vw', max: '34vw' },
+        github: { at: 'hero', act: wave, text: 'Asks before it touches.<small>A local agent for Windows. It waits for your yes.</small>', mark: '16vh', size: '6.2vw', max: '44vw' },
+        asks: { at: 'how', act: { ...ask, screen: { target: 1 }, cam: { at: [1.0, 1.9, 7.4], to: [1.35, 1.12, -0.6] } }, centre: true },
+      };
+      const name = new URLSearchParams(location.search).get('shot'), shot = SHOTS[name];
+      try {
+        await Promise.all(['900 40px', '500 40px'].map((f) => document.fonts.load(`${f} "Recursive Variable"`)));
+        const l = LANGS[name.endsWith('-it') ? 'it' : 'en'];
+        const w = new World(document.querySelector('canvas'), { labels: l, quality: '3' });
+        await w.load();
+        await w.rest;
+        w.goal = w.at = INDEX[shot.at];
+        w.stages[w.goal] = shot.act;
+        w.switchLight(true);
+        w.light.flicker = 0;
+        if (shot.centre) w.portrait = true;
+        for (let i = 0; i < 110; i++) w.update(1 / 30);
+        w.piko.blinkAt = 1;
+        w.update(1 / 30);
+        w.render();
+        w.render();
+        if (shot.text) {
+          const box = document.createElement('div');
+          box.className = 'words';
+          box.style.cssText = `--mark:${shot.mark};--size:${shot.size};--max:${shot.max}`;
+          box.innerHTML = `${wordmark()}<p>${shot.text}</p>`;
+          document.body.append(box);
+        }
+      } catch (e) {
+        console.error(e.stack ?? e);
+      }
+      document.title = 'ready';
+    </script>
+  </body>
+</html>
