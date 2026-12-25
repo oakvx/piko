@@ -21,3 +21,7 @@ recordings/
 distribution/
 apps/desktop/src-tauri/binaries/*.exe
 apps/desktop/src-tauri/binaries/*.pdb
+
+# Site: Poly Haven originals and mascot meshes are rebuilt on demand
+apps/site/tools/.cache/
+brand/mascot/.build/
