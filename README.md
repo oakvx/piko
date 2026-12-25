@@ -7,9 +7,7 @@
   <a href="https://github.com/oakvx/piko/releases"><img alt="Latest preview" src="https://img.shields.io/github/v/release/oakvx/piko?include_prereleases&label=preview&color=cf5f0c&labelColor=0d0a07"></a>
 </p>
 
-**Show me. I'll do it. After you say yes.**
-
-Piko looks at the one window you pick, writes a plan with a local Ollama model, waits for you to read it, and only then clicks and types. No cloud, no background screen stream, no action without your approval.
+Piko uses Windows programs for you. It looks at the one window you pick, writes a plan with a local Ollama model and waits for you to read it. It clicks and types only after you approve. Nothing goes to the cloud, and nothing streams your screen in the background.
 
 See it move on [its website](https://oakvx.github.io/piko/), take a build from [Releases](https://github.com/oakvx/piko/releases) after reading [Windows installer](#windows-installer), or [run it from source](#quick-start).
 
@@ -17,8 +15,6 @@ See it move on [its website](https://oakvx.github.io/piko/), take a build from [
 > **Alpha preview, not a stable release.** CI verifies Python on Windows and Linux, real WinForms UI Automation, dependency audits and the packaged NSIS install, launch, close and uninstall lifecycle on a hosted Windows Server runner. It **does not** certify clean Windows 10/11 machines or real Ollama reasoning and vision inference. Do not use Piko for sensitive, destructive or financial tasks.
 
 ## How it works
-
-Five steps. One is yours.
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#241a10','primaryBorderColor':'#f2a31f','primaryTextColor':'#f3e6cf','lineColor':'#b4771c','edgeLabelBackground':'#241a10'}}}%%
@@ -44,7 +40,7 @@ Cancel any time. Pause takes effect at the next action boundary.
 
 ## The app
 
-![The Workfield: a goal and a window on the left, a two-step route on paper in the middle with Approve and Reject, evidence on the right](docs/images/workfield.webp)
+![The Workfield: a goal and a window on the left, a two-step route on a paper label in the middle with Approve and Reject, evidence on the right](docs/images/workfield.webp)
 
 <p align="center"><sub>Example data, from the <a href="examples/testbench.ps1">test window</a> in this repository.</sub></p>
 
@@ -184,4 +180,4 @@ Sessions interrupted by a restart are marked failed. They never resume by themse
 
 Orchestration, state machine, Skill schema, UI and mascot were written for Piko. It builds on Python, FastAPI, SQLite, the Ollama API, Windows UI Automation, React and Tauri. No third-party agent framework, prompt pack, mascot or UI template is included.
 
-The website runs on [three.js](https://threejs.org), postprocessing and N8AO. The objects on the desk come from [Poly Haven](https://polyhaven.com) and are in the public domain (CC0); their authors are thanked by name at the bottom of the site. The typeface is [Recursive](https://www.recursive.design/) by Arrow Type, under the SIL Open Font License 1.1.
+The website runs on [three.js](https://threejs.org), postprocessing and N8AO. The objects on the desk come from [Poly Haven](https://polyhaven.com) and are in the public domain (CC0); their authors are thanked by name at the bottom of the site. The typeface is [Besley](https://indestructibletype.com/Besley.html) by Owen Earl, under the SIL Open Font License 1.1.

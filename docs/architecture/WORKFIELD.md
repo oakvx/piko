@@ -36,7 +36,8 @@ lamp, and a small jelly robot with a red button on its head.
   of the session in words next to the page title, and the five steps (Observe,
   Plan, Review, Execute, Verify) at the bottom with the current one lit.
 - **Paper means "this needs your approval".** Only a route with real actions is
-  drawn on paper. Everything else sits directly on the dark background.
+  drawn on paper, as one big jar label. Everything else sits directly on the
+  dark background.
 - **Red means stop,** and nothing else. A verified step gets a tick in ink, not
   a green badge.
 - **Honey is the one thing to press.** There is one primary button at a time;
@@ -44,8 +45,8 @@ lamp, and a small jelly robot with a red button on its head.
 - **Piko's gestures come from the session state,** never from a timer: one hand
   up while it waits, both hands up when it has failed, asleep in the dark when
   the backend does not answer. `src/PikoGlyph.tsx` lists every pose.
-- Monospaced letters mean "this is a literal name the program uses": selectors,
-  keys, executables, event types.
+- Italic means "this is a literal name the program uses": selectors, keys,
+  executables, event types. It is also the voice of side notes.
 - Consent sentences are complete and are not shortened to fit a layout.
 - No pre-filled tasks, simulated screenshots, invented performance metrics,
   fake model lists, unimplemented send controls or arbitrary success banners.
@@ -62,7 +63,9 @@ In development the user pastes the token printed by `piko serve`. It is kept in
 React memory only and cleared on disconnection; the frontend does not persist it
 to disk. In an installed release the Tauri shell starts the bundled backend on a
 random loopback port and hands the token over through local IPC. The first
-screen says that Piko is waking up until the backend answers.
+screen says that Piko is waking up until the backend answers. The packed backend
+is two processes, one that unpacks and Python itself: closing the window ends
+both.
 
 ## Architecture of UI code
 
