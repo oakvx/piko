@@ -12,7 +12,7 @@ The [CI workflow](../../.github/workflows/ci.yml) runs on pushes to `main`, pull
 4. Include `piko-agent-x86_64-pc-windows-msvc.exe` in the NSIS installer via Tauri `externalBin`.
 5. Compile the desktop wrapper, verify that a real setup EXE exists, and generate SHA-256 checksums.
 6. Upload a CI artifact for any branch or PR build that succeeds.
-7. On a GitHub-hosted Windows runner, download and checksum the produced installer, install NSIS silently for the runner's user, confirm the installed GUI executable starts its bundled Python sidecar, close the GUI, verify sidecar cleanup and uninstall. A failing lifecycle check blocks release publication.
+7. On a GitHub-hosted Windows runner, download and checksum the produced installer, install NSIS silently for the runner's user, confirm the installed GUI executable starts both processes of its bundled Python sidecar, close the GUI, verify that neither is left, and uninstall. A failing lifecycle check blocks release publication.
 8. Independently generate and reproduce a CycloneDX 1.6 inventory of all checked-in npm, Cargo and Windows Python locked dependency versions for the exact source commit; publish the SBOM as an immutable-source CI artifact.
 9. For successful `main` pushes only, publish a GitHub **prerelease** tagged `preview-<12-character-commit-SHA>` targeting that exact commit, attaching the installer, SHA-256 sidecar and source-locked SBOM.
 
@@ -24,7 +24,7 @@ The installer version is stamped as `0.1.<workflow-run-number>` in CI only. No g
 
 ## Installed runtime
 
-The installer contains the React UI, Rust host and PyInstaller Python backend. It does **not** silently install Ollama or download heavyweight AI models. On launch, a packaged Tauri app starts the sidecar on a randomly chosen local loopback port and sends an ephemeral token via the child process environment. Only the local frontend obtains the token through a Tauri IPC command. A normal app-window close terminates the sidecar.
+The installer contains the React UI, Rust host and PyInstaller Python backend. It does **not** silently install Ollama or download heavyweight AI models. On launch, a packaged Tauri app starts the sidecar on a randomly chosen local loopback port and sends an ephemeral token via the child process environment. Only the local frontend obtains the token through a Tauri IPC command. A normal app-window close terminates the sidecar: the unpacker and the Python process it started.
 
 Start Ollama if it is not running; open **System** to choose an installed reasoning model and, optionally, a model supporting vision. Models are not assumed to exist. In development, `piko serve` can still be started manually.
 

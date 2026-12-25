@@ -74,11 +74,13 @@ try {
     Write-Host "Real installed executable found: $installedExecutable"
 
     $appProcess = Start-Process -FilePath $installedExecutable -PassThru
+    # The packed sidecar is two processes: it unpacks itself, then starts Python.
+    # Closing the window before the second one exists would prove nothing.
     if (-not (Wait-Until {
         $appProcess.Refresh()
         (-not $appProcess.HasExited) -and
-        (@(Get-Process -Name $sidecarNames -ErrorAction SilentlyContinue).Count -gt 0)
-    } 35)) {
+        (@(Get-Process -Name $sidecarNames -ErrorAction SilentlyContinue).Count -ge 2)
+    } 60)) {
         throw 'Installed Piko did not start its bundled Python sidecar'
     }
     Write-Host 'Installed Piko launched and the bundled sidecar is alive'

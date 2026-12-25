@@ -71,6 +71,17 @@ def test_preview_gating_and_release_files():
     assert "--latest=false" in script
 
 
+def test_closing_the_app_ends_the_whole_engine():
+    # The packaged engine is two processes, an unpacker and Python itself.
+    # Ending only the first leaves Python running after the window is gone.
+    source = (ROOT / "apps/desktop/src-tauri/src/lib.rs").read_text()
+    sidecar = source[source.index('.sidecar("piko-agent")'):]
+    assert ".set_process_group(true)" in sidecar[:sidecar.index(".spawn()")]
+    smoke = (ROOT / "scripts/ci/smoke-installer.ps1").read_text()
+    both = smoke.index("-ErrorAction SilentlyContinue).Count -ge 2")
+    assert both < smoke.index("CloseMainWindow()")
+
+
 def test_sidecar_included_in_tauri_installer():
     config = json.loads((ROOT / "apps/desktop/src-tauri/tauri.conf.json").read_text())
     assert config["bundle"]["targets"] == ["nsis"]
