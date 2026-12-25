@@ -672,7 +672,7 @@ export default function App() {
   if (!token) return <main className="welcome">
     <div className="welcome-words">
       <img className="wordmark" src={wordmark} alt="Piko" />
-      <h1>Show me. I’ll do it. After you say yes.</h1>
+      <h1>Hello, I’m Piko.</h1>
       {starting ? <p role="status">Waking up. This takes a few seconds.</p> : <>
         <p>Piko works in the one window you choose, and asks before it touches anything.</p>
         <form onSubmit={connect}>
@@ -892,7 +892,7 @@ export default function App() {
           <p className="note">Piko recommends models from the RAM, CPU and NVIDIA VRAM it finds. You can change them before downloading. No screenshots or prompts leave your computer.</p>
           {setupState ? <>
             <dl className="facts">
-              <div><dt>Memory and processor</dt><dd>{setupState.hardware.ram_gb} GB, {setupState.hardware.cpu_cores} cores</dd></div>
+              <div><dt>Memory and processor</dt><dd>{setupState.hardware.ram_gb} GB, {setupState.hardware.cpu_cores} {setupState.hardware.cpu_cores === 1 ? 'core' : 'cores'}</dd></div>
               <div><dt>GPU memory</dt><dd>{setupState.hardware.gpu_vram_gb === null ? 'Not detected' : `${setupState.hardware.gpu_vram_gb} GB`}</dd></div>
               <div><dt>Free disk</dt><dd>{setupState.hardware.free_disk_gb} GB</dd></div>
             </dl>
@@ -941,7 +941,7 @@ export default function App() {
           <dl className="facts">
             <div><dt>Local runtime</dt><dd>{connected ? 'Connected' : 'Disconnected'}</dd></div>
             <div><dt>Address</dt><dd><code>127.0.0.1:{backendPort}</code></dd></div>
-            <div><dt>Computer</dt><dd>{health?.platform || 'Unavailable'}</dd></div>
+            <div><dt>Computer</dt><dd>{health ? (health.platform === 'nt' ? 'Windows' : 'Not Windows, so nothing can be automated') : 'Unavailable'}</dd></div>
             <div><dt>Active input sessions</dt><dd>{health ? health.active_session_count : 'Unknown'}</dd></div>
           </dl>
           <div className="buttons"><button type="button" className="quiet-button" onClick={() => { setToken(''); setHealth(null); setFrame(null); setSession(null); setConnected(false); }}>Disconnect this window</button></div>
