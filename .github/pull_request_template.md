@@ -7,6 +7,7 @@ Describe the user-visible change, risk and affected subsystem.
 - [ ] Run portable tests: `python -m pytest -q`.
 - [ ] Check local Markdown links: `python scripts/ci/check_docs.py`.
 - [ ] For frontend edits, run `npm ci && npm run check && npm run build` in `apps/desktop`.
+- [ ] For website or brand edits, run `npm ci && npm test && npm run build` in `apps/site`.
 - [ ] For Windows-specific edits, record the actual Windows 10/11 test environment or mark it **not tested**.
 - [ ] For Ollama changes, distinguish mocked tests from actual local inference.
 - [ ] For packaging changes, inspect the NSIS installation / launch / uninstall workflow result.
