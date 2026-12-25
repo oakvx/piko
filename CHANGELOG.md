@@ -17,12 +17,14 @@
 
 ## Unreleased — Brand, website and a new look for the Workfield
 
-- Add the Piko brand in `brand/`: guide, wordmark, icons, colours, type and the sculpted jelly mascot with a red button on its head. Everything is generated from `brand/tools/mark.mjs`.
-- Add the website in `apps/site`: a three.js desk at night with Poly Haven objects, in English and Italian. It explains the five steps with a simulated approval, the ways Piko stops, what it does and what it says. Messages quoted on the page are checked against the Python sources by a test.
+- Add the Piko brand in `brand/`: guide, wordmark, icons, colours, type and the sculpted jelly mascot with a red button on its head. The typeface is Besley, and what you press or sign is drawn like the label on a honey jar. Everything is generated from `brand/tools/mark.mjs`.
+- Add the website in `apps/site`: a three.js desk at night with Poly Haven objects, in English and Italian. It shows a run with a simulated approval, the cases in which Piko stops, what it does and what it says. Messages quoted on the page are checked against the Python sources by a test.
+- The scene lowers its own quality when frames are late, and gives way to a picture on a computer that cannot draw it. The words and the simulated approval work without it.
 - Publish the website to GitHub Pages from `main`, after its tests pass.
 - Restyle the desktop app with the same colours, type and mascot. Interface text is now entirely in English.
 - Add **Reject** next to **Approve and run** for every route that waits for review. It cancels the session through the existing stop endpoint; nothing is dispatched.
 - Show that the bundled backend is starting, instead of asking an installed app's user for a token.
+- Fix: closing the installed app left its backend running. The packed backend is two processes, one that unpacks and Python itself, and only the first was ended. Both end now, and the installer check on Windows waits for both before it closes the window.
 - Describe the five lenses and the current interface rules in `docs/architecture/WORKFIELD.md`.
 
-**Verification:** the site and the desktop interface were tested in Chromium on Linux, the interface against a simulated backend. Neither the new look nor the WebGL scene has been checked on Windows 10/11 hardware or with a real GPU.
+**Verification:** the site and the desktop interface were tested in Chromium on Linux, the interface against a simulated backend. An installer built from this branch was installed, opened, closed and removed under Wine 11 with Microsoft's WebView2 runtime and the backend of the last published preview; that is where the leftover backend showed up. For that run the file-drop hook was switched off, because Wine cannot handle it. The Python tests also pass with Windows Python 3.11. The 3D scene was only drawn in software: its weight is measured, its speed on a real graphics card is not. Nothing here has been checked on a physical Windows 10/11 computer.
