@@ -33,7 +33,7 @@ const V = (a) => new THREE.Vector3(...a);
 const ease = (t) => t * t * t * (t * (6 * t - 15) + 10);
 
 export class World {
-  constructor(canvas, { labels, quality = null, reduced = false } = {}) {
+  constructor(canvas, { labels, quality = null, reduced = false, tooSlow = () => {} } = {}) {
     this.canvas = canvas;
     this.labels = labels;
     this.reduced = reduced;
@@ -41,7 +41,7 @@ export class World {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.level = guess(this.renderer.getContext(), quality);
-    this.governor = new Governor(this.level, quality === null ? 3 : this.level, (l) => this.setLevel(l));
+    this.governor = new Governor(this.level, quality === null ? 3 : this.level, (l) => (l < 0 ? tooSlow() : this.setLevel(l)));
     this.auto = quality === null;
 
     this.scene = new THREE.Scene();
@@ -265,7 +265,12 @@ export class World {
     }
     this.dof = null;
     if (q.dof) {
-      this.dof = new DepthOfFieldEffect(this.camera, { worldFocusDistance: 7, worldFocusRange: 2.6, bokehScale: 3, resolutionScale: 0.75 });
+      this.dof = new DepthOfFieldEffect(this.camera, {
+        worldFocusDistance: 7,
+        worldFocusRange: 2.6,
+        bokehScale: 3,
+        resolutionScale: q.dof,
+      });
       c.addPass(new EffectPass(this.camera, this.dof));
     }
     const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: true });
@@ -514,6 +519,12 @@ export class World {
 
   frame(ms) {
     if (this.auto) this.governor.frame(ms);
+  }
+
+  dispose() {
+    this.composer?.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
   }
 }
 

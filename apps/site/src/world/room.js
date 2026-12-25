@@ -8,24 +8,34 @@ const HASH = /* glsl */ `
 
 const CITY = /* glsl */ `
   varying vec2 vP; uniform float uTime, uNight; ${HASH}
-  // one layer of out-of-focus lights: cells, a random offset, a soft disc with a brighter rim
-  vec3 lights(vec2 p, float cell, float r, float density, float seed) {
-    vec2 id = floor(p / cell); vec3 c = vec3(0.);
-    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-      vec2 k = id + vec2(i, j), h = h2(k + seed), o = (k + .5 + (h - .5) * .8) * cell;
-      float sky = smoothstep(1.9, .2, o.y + sin(k.x * 1.7) * .5);
-      if (h1(k * 1.31 + seed) > density * sky) continue;
-      float d = length((p - o) * vec2(1., 1.04)) / r, disc = smoothstep(1., .84, d) * (.72 + .28 * smoothstep(.55, .95, d));
-      float t = h1(k + 9.3), blink = t > .86 ? smoothstep(.0, .06, sin(uTime * (.08 + t * .1) + h.x * 40.)) : 1.;
-      vec3 tint = mix(vec3(1., .62, .25), vec3(.62, .80, 1.), step(.72, h.y)); tint = mix(tint, vec3(1., .22, .12), step(.965, h.x));
-      c += tint * disc * (.25 + .75 * h.x) * blink;
+  // Lights that far away all blur to the same size, and they stand in rows because they are windows.
+  // One row of buildings: how tall, which windows are lit, one soft disc for each.
+  vec4 block(vec2 p, float seed, float wide, float low, float tall, vec2 gap, float r, float lit) {
+    float b = floor(p.x / wide), top = 0., here = 0.; vec3 c = vec3(0.);
+    for (int i = -1; i <= 1; i++) {
+      float n = b + float(i), h = h1(vec2(n, seed)), w = wide * (.34 + .2 * h1(vec2(n, seed + 3.))), x = p.x - (n + .5) * wide - (h - .5) * wide * .3;
+      float roof = low + tall * h * h, side = smoothstep(r, -r, abs(x) - w) * smoothstep(r, -r, p.y - roof);
+      here = max(here, side);
+      vec2 g = vec2(x, p.y - roof) / gap, id = floor(g);
+      vec3 lamp = mix(vec3(1., .66, .34), vec3(.80, .88, 1.), step(.74, h1(vec2(n, seed + 5.))));
+      for (int j = -1; j <= 1; j++) for (int k = -1; k <= 1; k++) {
+        vec2 q = id + vec2(k, j), o = (q + .5) * gap;
+        if (abs(o.x) > w - r * .4 || o.y > -gap.y * .3) continue;
+        float t = h1(q * 1.7 + n * 13.1 + seed), on = step(t, lit * (.35 + 1.3 * h1(vec2(n, seed + 8.))));
+        on *= t > .028 ? 1. : smoothstep(-.1, .1, sin(uTime * .13 + n * 5. + q.y)); // somebody goes to bed
+        float d = length(vec2(x, p.y - roof) - o) / r;
+        c += lamp * on * smoothstep(1., .80, d) * (.35 + .65 * h1(q + n + 2.7));
+      }
     }
-    return c;
+    return vec4(c, here);
   }
   void main() {
-    vec2 p = vP; vec3 sky = mix(vec3(.020, .034, .050), vec3(.006, .010, .018), smoothstep(-2., 4.5, p.y));
-    sky += vec3(.05, .032, .014) * smoothstep(1.4, -2.4, p.y);
-    vec3 c = sky + lights(p, .62, .19, .30, 3.) * .12 + lights(p * 1.02 + .3, .40, .105, .26, 17.) * .17 + lights(p + 1.7, 1.15, .33, .17, 31.) * .08;
+    vec2 p = vP;
+    vec3 sky = mix(vec3(.052, .040, .034), vec3(.008, .012, .020), smoothstep(-2.6, 3.2, p.y));
+    vec4 far = block(p + vec2(.7, 0.), 11., 1.9, -.9, 2.7, vec2(.175, .21), .072, .34);
+    vec4 near = block(p, 4., 3.3, -2.3, 4.4, vec2(.245, .30), .096, .36);
+    vec3 c = mix(sky, vec3(.017, .017, .021), far.a * .8) + far.rgb * .10;
+    c = mix(c, vec3(.007, .008, .011), near.a * .94) + near.rgb * .23;
     gl_FragColor = vec4(c * uNight, 1.);
   }`;
 
@@ -163,10 +173,10 @@ export function buildWaves(n = 5) {
       group.visible = force > 0.01;
       rings.forEach((m, i) => {
         const k = (t * 0.85 + i / n) % 1,
-          r = 0.42 + k * 0.62;
-        m.position.z = k * 1.7;
+          r = 0.42 + k * 0.45;
+        m.position.z = k * 1.15;
         m.scale.set(r, r, 1.4);
-        m.material.opacity = force * Math.sin(Math.min(1, k * 5) * Math.PI * 0.5) * (1 - k) ** 1.6 * 0.9;
+        m.material.opacity = force * Math.sin(Math.min(1, k * 5) * Math.PI * 0.5) * (1 - k) ** 2 * 0.8;
       });
     },
   };

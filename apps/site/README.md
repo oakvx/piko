@@ -33,20 +33,21 @@ Rules worth knowing before you change something:
 - **The red button really stops the scene.** While it is pressed nothing moves and nothing is drawn.
 - **Reduced motion** gets a still scene that cuts from one section to the next. Without WebGL, or with `?still`,
   the page shows a picture instead and everything else works the same.
-- The scene chooses one of four levels of finish and steps down when frames are late. `?q=0` to `?q=3` forces one;
-  `?debug` leaves the scene in `window.piko`.
+- The scene chooses one of four levels of finish and steps down when frames are late. A computer that can't keep up
+  even with the lowest one gets the picture. `?q=0` to `?q=3` forces a level; `?debug` leaves the scene in
+  `window.piko`.
 
 ## Pictures, models and brand
 
 ```bash
 npm run assets     # downloads the Poly Haven originals and makes them small
 npm run photos     # retakes the official pictures from the live scene (needs Playwright with Chromium)
-npm run brand      # rewrites logos, icons and colours, here and in the desktop app
+npm run brand      # rewrites logos, icons, labels and colours, here and in the desktop app
 ```
 
 The objects come from [Poly Haven](https://polyhaven.com) and are CC0. Authors are listed in `src/credits.js` and
 thanked at the bottom of the page. Piko itself is sculpted by [`brand/mascot`](../../brand/mascot). The typeface is
-Recursive, SIL Open Font License 1.1; the licence sits next to the font files.
+Besley, SIL Open Font License 1.1; the licence sits next to the font files.
 
 ## Publishing
 

@@ -56,7 +56,7 @@ export class TvScreen {
       g.fillRect(65, 150 - jump, 4, 6);
       g.fillRect(74, 150 - jump, 4, 6);
       g.fillStyle = '#cfeedd';
-      g.font = '700 17px "Recursive Variable", sans-serif';
+      g.font = '700 17px Besley, serif';
       g.fillText(this.labels.tip, 16, 32);
       g.globalAlpha = 0.18;
       g.fillStyle = '#000';

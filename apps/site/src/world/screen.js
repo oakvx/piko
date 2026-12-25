@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const W = 1024,
   H = 836;
 const EMPTY = { outlines: 0, text: '', target: 0, check: 0, ghost: 0, other: 0, password: 0, power: 1 };
-const FONT = '"Recursive Variable", sans-serif';
+const FONT = 'Besley, serif';
 
 export class LaptopScreen {
   constructor(root, labels) {
@@ -48,12 +48,12 @@ export class LaptopScreen {
     for (let i = 0; i < 9; i++) g.fillRect(0, i * 104, W, 2);
 
     // another window, which Piko was never given: it stays unreadable
-    const other = (x, y, w, h) => {
-      g.fillStyle = '#0f2322';
+    const other = (x, y, w, h, back = '#0f2322', bar = '#18312f', words = '#17302e') => {
+      g.fillStyle = back;
       g.fillRect(x, y, w, h);
-      g.fillStyle = '#18312f';
+      g.fillStyle = bar;
       g.fillRect(x, y, w, 54);
-      g.fillStyle = '#17302e';
+      g.fillStyle = words;
       for (let i = 0; i < 6; i++) g.fillRect(x + 34, y + 92 + i * 46, w * (0.4 + 0.42 * Math.abs(Math.sin(i * 2.4))), 18);
     };
     other(560, 60, 420, 420);
@@ -179,7 +179,7 @@ export class LaptopScreen {
     }
     if (s.other > 0) {
       g.globalAlpha = s.other;
-      other(150, 210, 780, 480);
+      other(150, 210, 780, 480, '#b9ad97', '#5b6f6b', '#8f8470');
       g.globalAlpha = 1;
     }
     if (s.power < 1) {

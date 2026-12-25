@@ -47,7 +47,11 @@ export function body(lang) {
     get,
     repo: REPO,
   };
-  const row = (k, v, id = '') => `<div><dt>${esc(k)}</dt><dd${id ? ` id="${id}"` : ''}>${v === '' ? '' : esc(v)}</dd></div>`;
+  const row = (k, id, v = '') => `<div><dt>${esc(k)}</dt><dd${id ? ` id="${id}"` : ''}>${esc(v)}</dd></div>`;
+  const troubles = esc(limits.try).replace(
+    /\{(\w+)\}/g,
+    (_, k) => `<button type="button" aria-pressed="false" data-trouble="${k}">${esc(limits.troubles[k].name)}</button>`,
+  );
   return `
   <a class="skip" href="#content">${esc(ui.skip)}</a>
   <div class="room" role="img" aria-label="${esc(ui.scene)}"><canvas id="scene" aria-hidden="true"></canvas></div>
@@ -85,22 +89,13 @@ export function body(lang) {
           <span class="ask-row"><input id="wish" type="text" maxlength="26" autocomplete="off" spellcheck="false" value="${esc(how.sample)}"> <button class="press" type="submit">${esc(how.ask)}</button></span>
         </form>
         <ol class="steps" id="steps">
-          ${how.steps
-            .map(
-              ([a, b], i) =>
-                `<li${i === 2 ? ' class="yours"' : ''}><h3>${esc(a)}</h3><p>${esc(b)}</p>${
-                  i === 2
-                    ? `
-            <div class="paper request" id="request" role="group" aria-labelledby="request-title" hidden>
-              <h4 id="request-title" tabindex="-1">${esc(how.request.title)}</h4>
-              <dl>${row(how.request.window, how.request.windowValue)}${row(how.request.action, '', 'r-action')}${row(how.request.where, how.request.whereValue)}${row(how.request.expect, '', 'r-expect')}</dl>
-              <p class="actions"><button class="press" id="approve" type="button">${esc(how.request.yes)}</button> <button class="refuse" id="reject" type="button">${esc(how.request.no)}</button></p>
-            </div>`
-                    : ''
-                }</li>`,
-            )
-            .join('\n          ')}
+          ${how.steps.map((s) => `<li>${esc(s)}</li>`).join('\n          ')}
         </ol>
+        <div class="sheet" id="request" role="group" aria-labelledby="request-title" hidden>
+          <h3 id="request-title" tabindex="-1">${esc(how.request.title)}</h3>
+          <p id="r-text"></p>
+          <p class="actions"><button class="press" id="approve" type="button">${esc(how.request.yes)}</button> <button class="refuse" id="reject" type="button">${esc(how.request.no)}</button></p>
+        </div>
         <p class="outcome" id="outcome" role="status"></p>
         <button class="plain" id="again" type="button" hidden>${esc(how.again)}</button>
       </div>
@@ -110,16 +105,17 @@ export function body(lang) {
       <div class="words">
         <h2>${esc(limits.title)}</h2>
         <p>${esc(limits.lead)}</p>
-        <div class="troubles" id="troubles">
+        <p class="try" id="troubles">${troubles}</p>
+        <div class="answers" id="answers" role="status">
           ${Object.entries(limits.troubles)
             .map(
               ([k, v]) =>
-                `<details name="trouble" data-trouble="${k}"><summary>${esc(v.name)}</summary><p><code lang="en">${esc(v.shown ?? v.real)}</code></p><p>${esc(v.plain)}</p></details>`,
+                `<div data-answer="${k}"><b>${esc(v.name)}</b><p>${esc(v.plain)}</p><p><i lang="en">${esc(v.shown ?? v.real)}</i></p></div>`,
             )
             .join('\n          ')}
         </div>
         <h3>${esc(limits.honestTitle)}</h3>
-        <ul class="honest">${limits.honest.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+        ${limits.honest.map((l) => `<p>${esc(l)}</p>`).join('\n        ')}
       </div>
     </section>
 
@@ -137,9 +133,9 @@ export function body(lang) {
     <section id="says" class="scene right">
       <div class="words">
         <h2>${esc(says.title)}</h2>
-        <p>${esc(says.lead)}</p>
+        <p>${esc(says.lead)} <span id="lines-hint" hidden>${esc(says.play)}</span></p>
         <ul class="lines" id="lines">
-          ${says.lines.map((l) => `<li><button type="button" aria-pressed="false"><code lang="en">${esc(l.code)}</code><span>${esc(l.plain)}</span></button></li>`).join('\n          ')}
+          ${says.lines.map((l) => `<li><button type="button" aria-pressed="false" disabled><i lang="en">${esc(l.code)}</i> <span>${esc(l.plain)}</span></button></li>`).join('\n          ')}
         </ul>
       </div>
     </section>
@@ -147,7 +143,7 @@ export function body(lang) {
     <section id="home" class="scene left">
       <div class="words">
         <h2>${esc(home.title)}</h2>
-        ${home.facts.map((f) => `<p>${esc(f)}</p>`).join('\n        ')}
+        ${home.text.map((f) => `<p>${esc(f)}</p>`).join('\n        ')}
       </div>
     </section>
 
@@ -156,9 +152,9 @@ export function body(lang) {
         <h2>${esc(get.title)}</h2>
         <p>${esc(get.lead)}</p>
         <p class="actions"><button class="press" id="prepare" type="button" hidden>${esc(get.prepare)}</button> <a class="plain" href="${REPO}/releases">${esc(get.direct)}</a></p>
-        <div class="paper request" id="parcel" role="group" aria-labelledby="parcel-title" hidden>
+        <div class="sheet" id="parcel" role="group" aria-labelledby="parcel-title" hidden>
           <h3 id="parcel-title" tabindex="-1">${esc(get.request.title)}</h3>
-          <dl>${row(get.request.file, '', 'p-file')}${row(get.request.size, '', 'p-size')}${row(get.request.date, '', 'p-date')}${row(get.request.sign, get.request.signValue)}${row(get.request.sum, '', 'p-sum')}</dl>
+          <dl>${row(get.request.file, 'p-file')}${row(get.request.size, 'p-size')}${row(get.request.date, 'p-date')}${row(get.request.sign, '', get.request.signValue)}${row(get.request.sum, 'p-sum')}</dl>
           <p class="actions"><a class="press" id="fetch" href="${REPO}/releases">${esc(get.request.yes)}</a> <button class="refuse" id="leave" type="button">${esc(get.request.no)}</button></p>
         </div>
         <p class="outcome" id="parcel-status" role="status"></p>
@@ -168,10 +164,9 @@ export function body(lang) {
   </main>
 
   <footer class="foot">
-    <p class="motto">${esc(foot.title)}</p>
-    <p>${esc(foot.text)}</p>
-    <p class="small">${esc(foot.legal)}</p>
-    <p class="small">${esc(foot.credits.replace('{authors}', list(AUTHORS, lang === 'it' ? 'e' : 'and')))} ${esc(foot.type)}</p>
+    <p id="foot-button" hidden>${esc(foot.text)}</p>
+    <p class="aside">${esc(foot.legal)}</p>
+    <p class="aside">${esc(foot.credits.replace('{authors}', list(AUTHORS, lang === 'it' ? 'e' : 'and')))} ${esc(foot.type)}</p>
   </footer>
   <script type="application/json" id="labels">${JSON.stringify(labels).replace(/</g, '\\u003c')}</script>`;
 }
