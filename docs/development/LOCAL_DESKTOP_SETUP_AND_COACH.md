@@ -9,19 +9,19 @@ needed to obtain packages; inference after installation uses
 
 ## Windows application selection
 
-1. In Workfield, type a natural-language goal, e.g. "Chiudi una scheda su
+1. In Workfield, type a natural-language goal, e.g. "Close a tab in
    Firefox". Piko matches **an explicit application name** against running
    windows locally. It will not invent a target when the goal is ambiguous.
-2. Click "Scegli un'applicazione" to open the visual switcher. The catalog
+2. Click **"Choose a window"** to open the visual switcher. The catalog
    lists all ordinary visible task windows, grouped by application, with
    friendly names and window titles. Select the exact window when an app
    (such as Firefox) has multiple windows. No knowledge of `.exe` files,
    process IDs or Windows internals is required.
-3. Alternatively click **"Seleziona cliccando una finestra"** (mirino).
+3. Alternatively click **"Choose by clicking a window"**.
    After an explicit click, Piko temporarily listens for one physical left
    click for at most 12 seconds. It records no keystrokes, mouse paths or
    screenshot data. Closing the picker or expiry stops the listener.
-4. The **"Applicazioni installate"** tab searches the Windows Start Menu.
+4. The **"Installed applications"** tab searches the Windows Start Menu.
    Opening one entry requires a separate user confirmation; it is never
    executed merely because the instruction mentioned its name. Piko accepts
    opaque IDs of locally enumerated Start Menu shortcuts, not arbitrary
@@ -49,7 +49,7 @@ unverified rather than falsely confirmed.
 
 ## First-run local AI installation
 
-First run directs unconfigured Windows installations to System → First-run setup.
+First run directs unconfigured Windows installations to System, "Set up local AI".
 
 - Piko reads coarse local RAM, CPU cores, free disk and NVIDIA VRAM (when
   `nvidia-smi` is available). This is a conservative recommendation, not a
