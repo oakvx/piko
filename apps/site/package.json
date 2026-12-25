@@ -19,7 +19,7 @@
     "three": "0.187.0"
   },
   "devDependencies": {
-    "@fontsource-variable/recursive": "6.0.0",
+    "@fontsource-variable/besley": "5.3.1",
     "@gltf-transform/core": "4.5.1",
     "@gltf-transform/extensions": "4.5.1",
     "@gltf-transform/functions": "4.5.1",

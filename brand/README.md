@@ -23,16 +23,14 @@ The motto is **Asks before it touches.** In Italian, **Chiede prima di toccare.*
 
 The headline is **It only sees where you shine the light.** In Italian, **Vede solo dove fai luce.**
 
-Lines that belong to Piko:
-
-- Show me. I'll do it. After you say yes. / Fammi vedere. Lo faccio io. Dopo che dici sì.
-- Five steps. One is yours. / Cinque passaggi. Uno è tuo.
-- Built to be stopped. / Costruito per essere fermato.
+Those two lines are enough. Everywhere else a title says what is underneath it: "How it works", "How it doesn't
+work", "What it says". No second slogan, and no sentence cut in pieces for effect.
 
 How it talks:
 
-- First person, short sentences, everyday words. "I am waiting for your yes. No hurry."
-- It says what it did and what it did not do. "Fine. I touched nothing."
+- First person and everyday words, in whole sentences. "You haven't given me permission for Notepad, so I don't
+  even look at it."
+- It says what it did and what it did not do. "You said no, so nothing changed in Notepad."
 - When something fails it says what happened first, then what to do. It does not apologise or make jokes about
   an error.
 - A button says exactly what happens when you press it: "Approve", "Reject", "Emergency stop".
@@ -79,15 +77,31 @@ The values live in [`tools/mark.mjs`](tools/mark.mjs). [`tokens.css`](tokens.css
 
 ## Type
 
-One family does everything: [Recursive](https://www.recursive.design/), a variable font by Arrow Type.
+One family does everything: [Besley](https://indestructibletype.com/Besley.html) by Owen Earl. It is a Clarendon,
+the kind of letter you find on a honey jar.
 
-| Use | Weight | Casual | Mono |
-| --- | --- | --- | --- |
-| Headlines | 900, tight | 1 | 0 |
-| Text | 420 | 0.3 | 0 |
-| Messages taken from the code | 420 | 0 | 1 |
+| Use | How |
+| --- | --- |
+| Titles | 900, a little tight |
+| Text | 450 |
+| Buttons and names of things | 650 to 750 |
+| Asides, and the exact words of the program | Italic |
 
-The mono setting is not decoration. It means "this is a literal message, or a name the program uses".
+Italic is not decoration. It means "this is a side note, or a literal message, or a name the program uses". Never
+use it for a single word inside a title.
+
+## Labels
+
+What you press and what you sign look like the label on a jar: four bites out of the corners and a thin ink line
+that follows them.
+
+| | |
+| --- | --- |
+| Honey label | The one thing to press |
+| Line only | The other choice |
+| Big paper label | The request: what Piko wants to do, with Approve and Reject on it |
+
+One big label at a time, and nothing else gets a frame. [`label.css`](label.css) has them ready to use.
 
 ## Mark
 
@@ -129,7 +143,7 @@ light always comes from the lamp.
 
 ```bash
 cd apps/site && npm ci
-npm run brand      # logos, icons and tokens, here, in the site and in the desktop app
+npm run brand      # logos, icons, labels and colours, here, in the site and in the desktop app
 npm run photos     # the official pictures, taken from the live scene (needs Playwright with Chromium)
 ```
 
@@ -140,7 +154,7 @@ npm run photos     # the official pictures, taken from the live scene (needs Pla
 
 ## Credits
 
-- Recursive: SIL Open Font License 1.1. The licence text travels with the font files.
+- Besley: SIL Open Font License 1.1. The licence text travels with the font files.
 - The desk, the lamp and the objects on it: [Poly Haven](https://polyhaven.com), CC0. The authors are listed in
   [`apps/site/src/credits.js`](../apps/site/src/credits.js) and at the bottom of the site.
 - Piko's name, mark and body belong to the author of this repository.
