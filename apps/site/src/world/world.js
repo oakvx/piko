@@ -328,7 +328,7 @@ export class World {
       lift = act.cam ? 0 : Math.sin(k * Math.PI) * clamp(walk * 0.32, 0, 3.2);
     _a.z += lift;
     _a.y += lift * 0.22;
-    const fit = this.portrait ? clamp(1.12 / (this.w / this.h), 1, 1.5) : clamp(1.6 / (this.w / this.h), 1, 1.3); // step back on narrow screens
+    const fit = this.portrait ? clamp(1.12 / (this.w / this.h), 1, 1.5) : clamp(1.68 / (this.w / this.h), 1, 1.35); // step back on narrow screens
     _a.sub(_b).multiplyScalar(fit).add(_b);
     c.at.lerp(_a, blend(3.8));
     c.to.lerp(_b, blend(3.8));

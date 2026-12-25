@@ -653,6 +653,9 @@ main:focus,
   color: var(--honey-light);
 }
 
+#how .words {
+  width: min(36rem, 38vw); /* Piko stands close here: leave it some room */
+}
 #home .words {
   width: min(33rem, 40vw);
 }
@@ -733,6 +736,7 @@ main:focus,
   }
   .words,
   #hero .words,
+  #how .words,
   #says .words,
   #home .words {
     width: min(100%, 40rem);
