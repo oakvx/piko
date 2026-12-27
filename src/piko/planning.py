@@ -224,7 +224,6 @@ Steps you can use:
 
 Rules:
 - "on" is a name copied from the list. Do everything the goal asks and nothing else: no extra saving, no extra clicks.
-- When the goal says NOT to do something, simply stop before it. Never click discard, delete, cancel or close unless the goal asks for it.
 - type writes exactly the words the user wants, without quotes and without words like "write" or "in the window".
 - When the user gives several values, type each one in its own field.
 - On a calculator: type the first number in the number pad, click the operation, type the second number in the number pad, click equals.
