@@ -4,16 +4,16 @@ Import lazily. Linux can test the orchestration without pretending to run UI aut
 """
 from __future__ import annotations
 
-import base64
 import ctypes
-import io
 import os
 import sys
 import threading
+import time
 from ctypes import wintypes
 
 from piko.contracts import Action, ActionKind, Observation, UIElement
 from piko.input_guard import OwnedKeyboard
+from piko.planning import is_editable
 
 
 
@@ -34,12 +34,37 @@ def _user32():
     api.GetWindowRect.restype = wintypes.BOOL
     api.IsWindowVisible.argtypes = [wintypes.HWND]
     api.IsWindowVisible.restype = wintypes.BOOL
+    api.IsIconic.argtypes = [wintypes.HWND]
+    api.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    api.SetForegroundWindow.argtypes = [wintypes.HWND]
+    api.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
     api.IsWindow.argtypes = [wintypes.HWND]
     api.IsWindow.restype = wintypes.BOOL
     return api
 
 class DesktopUnavailable(RuntimeError):
     pass
+
+
+# Parts of Windows and of Piko that have a window but are not programs to work in.
+NOT_PROGRAMS = frozenset({"piko.exe", "piko-agent.exe", "textinputhost.exe",
+                          "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe",
+                          "lockapp.exe"})
+
+
+class _KeyboardInput(ctypes.Structure):
+    """INPUT for x64: a union that starts at 8 bytes and is as long as its mouse form."""
+    _fields_ = [("type", ctypes.c_uint32), ("_align", ctypes.c_uint32),
+                ("wVk", ctypes.c_uint16), ("wScan", ctypes.c_uint16),
+                ("dwFlags", ctypes.c_uint32), ("time", ctypes.c_uint32), ("_gap", ctypes.c_uint32),
+                ("dwExtraInfo", ctypes.c_uint64), ("_rest", ctypes.c_uint8 * 8)]
+
+
+def _send_unicode(unit: int) -> None:
+    events = (_KeyboardInput * 2)(*(
+        _KeyboardInput(type=1, wVk=0, wScan=unit, dwFlags=0x0004 | up) for up in (0, 0x0002)))
+    if ctypes.windll.user32.SendInput(2, events, ctypes.sizeof(_KeyboardInput)) != 2:
+        raise DesktopUnavailable("Windows refused the typed text")
 
 
 class WindowsDesktop:
@@ -50,7 +75,6 @@ class WindowsDesktop:
             import mss  # noqa: F401
             import psutil  # noqa: F401
             import pywinauto  # noqa: F401
-            from PIL import Image  # noqa: F401
         except ImportError as exc:
             raise DesktopUnavailable("Install with: pip install -e '.[windows]'") from exc
         # Correct pixel coordinates on per-monitor DPI configurations where supported.
@@ -58,6 +82,9 @@ class WindowsDesktop:
             ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
         except (AttributeError, OSError):
             pass
+        # Create the shared automation client here, on the thread that lives longest.
+        from piko.uia import _automation
+        _automation()
         self._keyboard = OwnedKeyboard(
             self._inject_key,
             lambda key: bool(ctypes.windll.user32.GetAsyncKeyState(key) & 0x8000),
@@ -72,7 +99,33 @@ class WindowsDesktop:
     def _inject_key(key: int, down: bool) -> None:
         # keybd_event is supported on Windows 10/11. Only keys owned by
         # this agent are released; never synthesize a keyup for user-held keys.
-        ctypes.windll.user32.keybd_event(key, 0, 0 if down else 0x0002, 0)
+        scan = ctypes.windll.user32.MapVirtualKeyW(key, 0)
+        ctypes.windll.user32.keybd_event(key, scan, 0 if down else 0x0002, 0)
+
+    def _type_characters(self, text: str, expected: Observation) -> None:
+        """Type into the focused reviewed text area, one character at a time.
+
+        Characters are sent as text, not as key positions, so the keyboard layout
+        does not matter. The window is checked before each one.
+        """
+        user32 = ctypes.windll.user32
+        checked = None
+        for index, character in enumerate(text):
+            self._assert_input_not_stopped()
+            front = self._foreground_hwnd()
+            if index % 20 == 0 or front != checked:
+                self._assert_active(expected)
+                checked = front
+            if any(user32.GetAsyncKeyState(key) & 0x8000 for key in (0x10, 0x11, 0x12, 0x5B, 0x5C)):
+                raise DesktopUnavailable("You are holding Shift, Ctrl, Alt or Windows; I stopped typing")
+            if character == "\n":
+                self._inject_key(0x0D, True)
+                self._inject_key(0x0D, False)
+            else:
+                units = character.encode("utf-16-le")
+                for offset in range(0, len(units), 2):
+                    _send_unicode(int.from_bytes(units[offset:offset + 2], "little"))
+            time.sleep(0.004)
 
     def begin_session(self) -> None:
         if not self._native_dispatch_lock.acquire(blocking=False):
@@ -129,6 +182,7 @@ class WindowsDesktop:
         ):
             raise DesktopUnavailable("Executable must be a basename")
         user32 = _user32()
+        cloaked = wintypes.DWORD()
         handles: list[int] = []
         callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
@@ -136,7 +190,13 @@ class WindowsDesktop:
         def collect(hwnd, _lparam):
             # EnumWindows already yields top-level windows. Owned WinForms
             # windows are valid visible targets, not child controls.
-            if user32.IsWindowVisible(hwnd):
+            # Windows keeps invisible twins of store apps, and tool windows such as
+            # the taskbar. Nobody can pick those.
+            cloaked.value = 0
+            ctypes.windll.dwmapi.DwmGetWindowAttribute(
+                wintypes.HWND(hwnd), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+            tool = user32.GetWindowLongW(hwnd, -20) & 0x00000080
+            if user32.IsWindowVisible(hwnd) and not cloaked.value and not tool:
                 handles.append(int(hwnd))
             return True
 
@@ -162,11 +222,15 @@ class WindowsDesktop:
                 started = float(proc.create_time())
             except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
                 continue
+            if name in NOT_PROGRAMS or title.value == "Program Manager":
+                continue
             result.append({"window_handle": hwnd, "process_id": pid.value,
                            "process_started_at": started, "executable": name,
-                           "display_name": display_name(name),
+                           # Store apps all run inside the same host program.
+                           "display_name": (title.value[:70] if name == "applicationframehost.exe"
+                                            and title.value else display_name(name)),
                            "is_foreground": hwnd == foreground_hwnd,
-                           "title": (title.value[:240] or "(finestra senza titolo)")})
+                           "title": (title.value[:240] or "(untitled window)")})
         return result[:(80 if requested else 160)]
 
     @staticmethod
@@ -210,7 +274,8 @@ class WindowsDesktop:
 
     def is_window_foreground(self, hwnd: int) -> bool:
         """Read-only check used by live coaching before any frame capture."""
-        return self._foreground()[0] == hwnd
+        current = self._foreground()[0]
+        return current == hwnd or self._is_owned_by(current, hwnd)
 
     def observe_window(self, hwnd: int, executable: str,
                        include_image: bool = False,
@@ -243,29 +308,22 @@ class WindowsDesktop:
         image_base64 = None
         capture_bounds = None
         if include_image and not ctypes.windll.user32.IsIconic(hwnd):
-            # Pillow 11.2.1+ uses Windows' HWND-specific capture path. Unlike
-            # a desktop rectangle it cannot grab an unrelated foreground app.
+            # Unlike a desktop rectangle, this cannot grab an unrelated foreground app.
             # Some GPU, DRM and minimized windows return blank/inaccessible
             # pixels: fail softly to semantic UIA, never hallucinate a frame.
-            from PIL import ImageGrab
+            from piko.pixels import is_blank, png_base64, window_rgb
             bounds = wintypes.RECT()
             if ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(bounds)):
                 width = bounds.right - bounds.left
                 height = bounds.bottom - bounds.top
                 if 2 <= width <= 8192 and 2 <= height <= 8192:
                     try:
-                        picture = ImageGrab.grab(window=hwnd).convert("RGB")
+                        picture = window_rgb(hwnd, width, height)
                         self._assert_window(
                             hwnd, executable, identity["pid"], identity["started"])
-                        extrema = picture.getextrema()
-                        if picture.width > 1 and picture.height > 1 and any(
-                            hi - lo >= 3 for lo, hi in extrema
-                        ):
-                            out = io.BytesIO()
-                            picture.save(out, format="PNG")
-                            image_base64 = base64.b64encode(out.getvalue()).decode("ascii")
-                            capture_bounds = (bounds.left, bounds.top,
-                                              picture.width, picture.height)
+                        if picture is not None and not is_blank(picture):
+                            image_base64 = png_base64(picture, (width, height))
+                            capture_bounds = (bounds.left, bounds.top, width, height)
                     except (OSError, ValueError, RuntimeError):
                         # Target capture unavailable; do not fall back to grabbing
                         # whatever different window happens to be foreground.
@@ -285,9 +343,20 @@ class WindowsDesktop:
                             expected.process_id, expected.process_started_at)
         if self._foreground()[0] == expected.window_handle:
             return
-        ctypes.windll.user32.SetForegroundWindow(expected.window_handle)
+        user32 = _user32()
+        if user32.IsIconic(expected.window_handle):
+            user32.ShowWindow(expected.window_handle, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(expected.window_handle)
         try:
-            self._assert_active(expected)
+            # Windows changes the front window a moment after it accepts the request.
+            for attempt in range(20):
+                try:
+                    self._assert_active(expected)
+                    break
+                except DesktopUnavailable:
+                    if attempt == 19:
+                        raise
+                    time.sleep(0.1)
         except DesktopUnavailable as exc:
             raise DesktopUnavailable(
                 "Windows did not allow focusing the reviewed application. "
@@ -295,46 +364,11 @@ class WindowsDesktop:
             ) from exc
 
     def _elements(self, hwnd: int) -> list[UIElement]:
-        from pywinauto import Desktop
-        window = Desktop(backend="uia").window(handle=hwnd)
-        elements: list[UIElement] = []
+        from piko.uia import controls
         try:
-            wrappers = window.descendants()
+            return [control.element for control in controls(hwnd)]
         except Exception as exc:
             raise DesktopUnavailable(f"Windows UI Automation unavailable ({type(exc).__name__})") from exc
-        for el in wrappers[:300]:
-            try:
-                info = el.element_info
-                is_password = bool(getattr(info, "is_password", False))
-                automation_id = info.automation_id or (
-                    f"name::{info.control_type}::{info.name}" if info.name else "")
-                if not automation_id:
-                    continue
-                value = None
-                if not is_password and info.control_type in {"Edit", "Text"}:
-                    try:
-                        value = el.get_value() if hasattr(el, "get_value") else None
-                    except Exception:
-                        value = None
-                    # Some WinForms Text/Label UIA wrappers expose an empty
-                    # ValuePattern even when their visible window text changed.
-                    if value is None or value == "":
-                        try:
-                            value = el.window_text()
-                        except Exception:
-                            value = None
-                try:
-                    rect = el.rectangle()
-                    bounds = (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
-                except Exception:
-                    bounds = None
-                elements.append(UIElement(automation_id=automation_id, name=info.name or "",
-                                          control_type=info.control_type or "", value=value,
-                                          enabled=el.is_enabled(), is_password=is_password,
-                                          bounds=bounds))
-            except Exception:
-                continue
-        return elements
 
     def observe(self, include_image: bool = False,
                 expected: Observation | None = None) -> Observation:
@@ -360,8 +394,8 @@ class WindowsDesktop:
             # Do not capture any window containing UIA password fields.
             if any(el.is_password for el in elements):
                 raise DesktopUnavailable("Capture blocked: window contains a password field")
-            from PIL import Image
             import mss
+            from piko.pixels import png_base64
             self._assert_active(identity)
             bounds = wintypes.RECT()
             if not ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(bounds)):
@@ -377,10 +411,7 @@ class WindowsDesktop:
             # Never return/store pixels if another application came to front
             # during a window-bounds or screenshot operation.
             self._assert_active(identity)
-            image = Image.frombytes("RGB", shot.size, shot.rgb)
-            out = io.BytesIO()
-            image.save(out, format="PNG")
-            image_base64 = base64.b64encode(out.getvalue()).decode("ascii")
+            image_base64 = png_base64(shot.rgb, tuple(shot.size))
         self._assert_active(identity)
         if expected is not None:
             self._assert_active(expected)
@@ -397,40 +428,38 @@ class WindowsDesktop:
         return self.observe(include_image=include_image, expected=approved)
 
     def _target(self, automation_id: str, hwnd: int):
-        from pywinauto import Desktop
-        controls = Desktop(backend="uia").window(handle=hwnd).descendants()
-        matches = []
-        for el in controls:
-            try:
-                info = el.element_info
-                identity = info.automation_id or (
-                    f"name::{info.control_type}::{info.name}" if info.name else "")
-                if identity == automation_id:
-                    if bool(getattr(info, "is_password", False)):
-                        raise DesktopUnavailable("UIA target is a password control")
-                    matches.append(el)
-            except DesktopUnavailable:
-                raise
-            except Exception:
-                # Unreadable controls are not accepted as valid targets.
-                continue
+        """Find the reviewed control again, right before it is used."""
+        from piko.uia import controls
+        try:
+            matches = [control for control in controls(hwnd)
+                       if control.element.automation_id == automation_id]
+        except Exception as exc:
+            raise DesktopUnavailable(f"Windows UI Automation unavailable ({type(exc).__name__})") from exc
         if len(matches) != 1:
             raise DesktopUnavailable(f"UIA target not uniquely resolved ({len(matches)} matches)")
+        if matches[0].element.is_password:
+            raise DesktopUnavailable("UIA target is a password control")
         return matches[0]
+
+    @staticmethod
+    def _is_owned_by(hwnd: int, owner: int) -> bool:
+        """A dialog that belongs to the reviewed window is part of that window."""
+        return sys.platform == "win32" and int(_user32().GetAncestor(hwnd, 3) or 0) == owner
 
     def _assert_active(self, expected: Observation) -> int:
         hwnd, pid, executable, _ = self._foreground()
         if (
             not expected.window_handle
-            or hwnd != expected.window_handle
             or pid != expected.process_id
             or executable.casefold() != expected.executable.casefold()
+            or (hwnd != expected.window_handle
+                and not self._is_owned_by(hwnd, expected.window_handle))
         ):
             raise DesktopUnavailable("Foreground window or process changed; refusing input")
         if (expected.process_started_at is not None
                 and self._process_started_at(pid) != expected.process_started_at):
             raise DesktopUnavailable("Foreground PID was reused; refusing input")
-        return hwnd
+        return expected.window_handle
 
     def execute(self, action: Action) -> None:
         # Never let unbound callers dispatch native desktop input.
@@ -461,27 +490,47 @@ class WindowsDesktop:
             # it returns and prevent invoking the now-unwanted action.
             self._assert_input_not_stopped()
             if action.kind == ActionKind.CLICK:
-                # UIA Invoke avoids an unbound global pointer click after a
-                # foreground switch. Non-invokable controls are refused.
-                if not hasattr(target, "invoke"):
-                    raise DesktopUnavailable("Target does not expose a safe UIA Invoke pattern")
+                # Pressing the control itself avoids an unbound pointer click after a
+                # foreground switch. A control that cannot be pressed is refused.
                 # COM capability/properties may themselves block; re-check
                 # authorization and cancellation directly before native input.
                 self._assert_active(expected)
                 self._assert_input_not_stopped()
-                target.invoke()
+                try:
+                    target.invoke()
+                except DesktopUnavailable:
+                    raise
+                except Exception as exc:
+                    raise DesktopUnavailable(
+                        f"The program refused the click ({type(exc).__name__})") from exc
             else:
-                if target.element_info.control_type != "Edit":
-                    raise DesktopUnavailable("Refusing text input into non-Edit control")
-                if not hasattr(target, "set_edit_text"):
-                    raise DesktopUnavailable("Target does not expose UIA text input")
+                if not is_editable(target.element) and target.kind != "ComboBox":
+                    raise DesktopUnavailable("Refusing text input into a control that takes no text")
                 self._assert_active(expected)
                 self._assert_input_not_stopped()
-                target.set_edit_text(action.text)
+                try:
+                    target.write(action.text or "", action.mode == "append",
+                                 lambda text: self._type_characters(text, expected))
+                except DesktopUnavailable:
+                    raise
+                except Exception as exc:
+                    raise DesktopUnavailable(
+                        f"The program refused the text ({type(exc).__name__})") from exc
         elif action.kind == ActionKind.HOTKEY:
             # PermissionManager checked the exact allowlist before dispatch.
             codes = {"ctrl": 0x11, "tab": 0x09, "escape": 0x1B,
-                     "a": 0x41, "c": 0x43, "v": 0x56, "w": 0x57}
+                     "enter": 0x0D, "a": 0x41, "c": 0x43, "f": 0x46, "s": 0x53,
+                     "t": 0x54, "v": 0x56, "w": 0x57, "z": 0x5A}
+            if action.automation_id:
+                # Enter belongs to the field that was just filled, not to whatever
+                # has the focus now.
+                target = self._target(action.automation_id, hwnd)
+                self._assert_active(expected)
+                self._assert_input_not_stopped()
+                try:
+                    target.focus()
+                except Exception as exc:
+                    raise DesktopUnavailable("The field did not take the keyboard") from exc
             keys = tuple(codes[key.casefold()] for key in action.keys)
             def check_target() -> None:
                 self._assert_active(expected)

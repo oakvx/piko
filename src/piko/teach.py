@@ -50,7 +50,8 @@ class TeachRecorder:
         self._approved_window: Observation | None = None
 
     async def start(self, executable: str, seconds: int = 30,
-                    authorize_capture: Callable[[], None] | None = None) -> str:
+                    authorize_capture: Callable[[], None] | None = None,
+                    window: Observation | None = None) -> str:
         if self.active_id is not None:
             raise TeachError("Demonstration already active")
         if not 1 <= seconds <= 300:
@@ -58,7 +59,7 @@ class TeachRecorder:
         # Recheck the scoped grant before AND after the preflight observation.
         if authorize_capture is not None:
             authorize_capture()
-        snapshot = await asyncio.to_thread(self.desktop.observe)
+        snapshot = await self._first_look(window)
         if authorize_capture is not None:
             authorize_capture()
         if snapshot.executable.casefold() != executable.casefold():
@@ -103,6 +104,25 @@ class TeachRecorder:
                 raise TeachError(f"Cannot start scoped Teach input capture: {exc}") from exc
         self._task = asyncio.create_task(self._record(self.active_id, seconds))
         return self.active_id
+
+    async def _first_look(self, window: Observation | None) -> Observation:
+        """Wait for the chosen window to come to the front. Never read another one."""
+        if window is None:
+            return await asyncio.to_thread(self.desktop.observe)
+        scoped = getattr(self.desktop, "observe_scoped", None)
+        for attempt in range(20):
+            try:
+                snapshot = (await asyncio.to_thread(scoped, window, False) if scoped is not None
+                            else await asyncio.to_thread(self.desktop.observe))
+            except DesktopUnavailable:
+                snapshot = None
+            if snapshot is not None and (
+                    snapshot.window_handle, snapshot.process_id, snapshot.process_started_at) == (
+                    window.window_handle, window.process_id, window.process_started_at):
+                return snapshot
+            await asyncio.sleep(0.2)
+        raise TeachError("The window you chose did not come to the front, so nothing was "
+                         "recorded. Click it once, then try again.")
 
     def _enqueue_event(self, event: dict) -> None:
         """Accept only structural event metadata; drop injected free-form fields.
@@ -327,7 +347,9 @@ class TeachRecorder:
                 for element in observed["elements"]:
                     bounds = element.get("bounds")
                     if (element.get("automation_id")
-                            and element.get("control_type") in {"Button", "CheckBox", "RadioButton"}
+                            and element.get("control_type") in {
+                                "Button", "CheckBox", "RadioButton", "TabItem", "MenuItem",
+                                "SplitButton", "Hyperlink"}
                             and bounds and bounds[0] <= click["x"] <= bounds[2]
                             and bounds[1] <= click["y"] <= bounds[3]):
                         area = (bounds[2] - bounds[0]) * (bounds[3] - bounds[1])

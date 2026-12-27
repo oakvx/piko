@@ -264,3 +264,33 @@ def test_skill_import_rejects_duplicate_zip_entries_and_executable_injection(tmp
     with pytest.raises(ValueError):
         destination.import_archive(injected.getvalue())
     assert destination.list_skills() == []
+
+
+@pytest.mark.asyncio
+async def test_skill_works_on_the_chosen_window_while_piko_is_in_front(tmp_path):
+    lib = SkillLibrary(tmp_path / "skills")
+    lib.save_draft("save-demo", "Click save", "demo.exe", sample_plan())
+
+    class Chosen(Screen):
+        def observe(self, include_image=False):
+            raise AssertionError("Piko itself is the window in front")
+
+        def observe_window(self, hwnd, executable, include_image=False, expected=None):
+            assert (hwnd, expected.process_id, expected.process_started_at) == (77, 21, 5.0)
+            return Observation(window_title="Demo", process_id=21, window_handle=hwnd,
+                               process_started_at=5.0, executable=executable, elements=[
+                                   UIElement(automation_id="Save", control_type="Button")])
+
+    app = create_app(token="x"*32, reasoning_model="", desktop=Chosen(),
+                     inference=Inference(), root=tmp_path)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                 base_url="http://test") as client:
+        auth = {"Authorization": "Bearer " + "x"*32}
+        body = {"authorize_foreground_app": True, "window_handle": 77}
+        incomplete = await client.post("/skills/save-demo/review", headers=auth, json=body)
+        assert incomplete.status_code == 409
+        ready = await client.post("/skills/save-demo/review", headers=auth,
+                                  json={**body, "process_id": 21, "process_started_at": 5.0})
+        assert ready.status_code == 200
+        assert ready.json()["state"] == "waiting_for_user"
+        assert ready.json()["target_window_handle"] == 77 and ready.json()["allow_activate"]

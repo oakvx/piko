@@ -29,7 +29,7 @@ flowchart LR
 | Step | What happens |
 |---|---|
 | **Observe** | Reads the window you picked through Windows UI Automation. Screenshots only when you ask. |
-| **Plan** | The local model returns a structured JSON plan, twelve actions at most. |
+| **Plan** | The local model chooses among the controls that are really in the window. Piko turns its answer into at most twenty-four steps, and decides for each one what must change on the screen. |
 | **Review** | You read it. Nothing runs until you approve. |
 | **Execute** | Actions run only in apps you granted for this session. |
 | **Verify** | Piko compares the expected UI state before and after each input action. A condition already true before dispatch is not proof of success. Wait actions may observe an already satisfied condition. |
@@ -44,7 +44,7 @@ Cancel any time. Pause takes effect at the next action boundary.
 
 <p align="center"><sub>Example data, from the <a href="examples/testbench.ps1">test window</a> in this repository.</sub></p>
 
-- **Workfield.** Write a goal, pick a window, read the route, approve or reject it. Adaptive mode (experimental) proposes one step at a time and asks again every time.
+- **Workfield.** Write a goal, pick a window, read the route, approve or reject it. When a menu or a dialog has to open first, Piko does that part, looks again and asks again. “One step at a time”, in the options, does so after every step.
 - **Demonstrate.** Do the job once and let Piko watch: UI Automation observations, screenshots and redacted mouse and navigation events of one window, for as long as you allow. Never the characters you type. You get a draft to correct.
 - **Library.** Versioned draft Skills you can import, export and roll back, with an execution history and text-only `{{parameter}}` values filled in at review time.
 - **Coach.** Optional advice while you play, from pictures of the game window that are never stored. It has no controls and presses nothing.
@@ -107,7 +107,7 @@ See [the website notes](apps/site/README.md).
 
 ## First run
 
-**Local models.** When the Ollama runtime is missing, the installed app opens a first-run setup. System recommends a reasoning model and an optional vision model from the RAM, free disk and NVIDIA VRAM it can detect. After explicit consent, Piko downloads the official Ollama installer, verifies its Authenticode signature, installs it for the current user and pulls the selected local models. No cloud account or API key is needed; **model and runtime downloads do require internet**. The NSIS installer itself intentionally does not bundle Ollama's multi-GB redistributable, or delete a user's existing Ollama and models on uninstall.
+**Local models.** When the Ollama runtime is missing, the installed app opens a first-run setup. When it is installed but not running, Piko starts it. System recommends a reasoning model and an optional vision model from the RAM, free disk and NVIDIA VRAM it can detect. After explicit consent, Piko downloads the official Ollama installer, verifies its Authenticode signature, installs it for the current user and pulls the selected local models. No cloud account or API key is needed; **model and runtime downloads do require internet**. The NSIS installer itself intentionally does not bundle Ollama's multi-GB redistributable, or delete a user's existing Ollama and models on uninstall.
 
 **No executable names.** The app shows a local, searchable list of open windows grouped by application, suggests one when your goal names it, and lets you choose by clicking the window itself. Installed apps can be searched through Start Menu shortcuts and are opened only after you confirm. Piko pins and rechecks HWND, PID and process identity; a separately reviewed action activates only the approved target. Planning through UI Automation does not need the application to be in front. Window screenshots are best effort, and untrusted or unavailable pixels fall back to UI Automation.
 
@@ -129,12 +129,13 @@ Details: [Security constraints](docs/security/BOUNDARIES.md).
 
 ## Known limitations
 
-- Capture uses `mss` on the foreground window, not Windows.Graphics.Capture. A partly covered window can be captured wrong.
+- A picture you ask for uses `mss` when the window is in front and `PrintWindow` when it is not, never Windows.Graphics.Capture. Some protected or GPU-drawn windows come back empty.
 - Piko depends on the accessibility metadata apps expose. No general OCR, no coordinate grounding.
 - Teach records approved mouse and navigation events and screenshots but never raw typed characters. Inference is tentative and requires user correction; a successful replay does not automatically certify a Skill.
-- Standard plans remain fixed. Experimental adaptive mode proposes one step at a time and requires a fresh revision-specific approval for every subsequent step. It stays in the same pinned window, stops on uncertain dispatch or verification failure, and allows at most eight route reviews per session. A structural navigation checkpoint proves only that a new UIA control appeared, not that the overall goal succeeded. No adaptive fragments can be saved as Skills.
+- “The window answered” is the proof used for a click: something Piko can read in the reviewed window changed. It does not prove that the change is the one you wanted.
+- A route continues in parts when controls appear only later. Every part needs a fresh, revision-specific approval. It stays in the same pinned window, stops on uncertain dispatch or verification failure, and allows at most eight route reviews per session. A structural navigation checkpoint proves only that a new UIA control appeared, not that the overall goal succeeded. Routes in several parts cannot be saved as Skills.
 - Native UIA COM calls already in flight cannot be forcibly killed safely. Emergency stop releases Piko-owned keys and prevents later dispatch after blocked target resolution; a resumed session must revalidate the next action.
-- No offline gaming adapter, no live screen streaming, no long autonomous runs. Adaptive mode does not support switching to a different HWND (including separate dialog windows), multi-app tasks or autonomous goal-level verification.
+- No offline gaming adapter, no live screen streaming, no long autonomous runs. A dialog that belongs to the reviewed window counts as part of it; Piko does not move to other windows, and there are no multi-app tasks or autonomous goal-level verification.
 
 <details>
 <summary><b>Local OCR (experimental, off by default)</b></summary>

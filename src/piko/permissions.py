@@ -8,7 +8,12 @@ class PermissionDenied(PermissionError):
     pass
 
 
-SAFE_HOTKEYS = frozenset({("ctrl", "a"), ("ctrl", "c"), ("ctrl", "v"), ("ctrl", "w"), ("tab",), ("escape",)})
+# Keys that act inside the approved window. Nothing here starts programs, switches
+# windows or closes them; Ctrl+W closes one browser tab and has its own checks.
+SAFE_HOTKEYS = frozenset({
+    ("ctrl", "a"), ("ctrl", "c"), ("ctrl", "v"), ("ctrl", "w"), ("tab",), ("escape",),
+    ("enter",), ("ctrl", "s"), ("ctrl", "f"), ("ctrl", "t"), ("ctrl", "z"),
+})
 
 
 class PermissionManager:

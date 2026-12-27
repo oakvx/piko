@@ -36,7 +36,7 @@ export default {
     again: 'Start over',
     steps: [
       'It looks at the window you picked and at no other.',
-      'It writes a list of actions, twelve at most.',
+      'It writes a list of actions, twenty-four at most.',
       'It shows you the list and waits.',
       'If you approve, it runs them one at a time.',
       'Then it reads the window again, and if the result isn’t there it stops and tells you.',
@@ -75,13 +75,14 @@ export default {
       },
       ghost: {
         name: 'make it press a button that isn’t there',
-        real: 'Planner invented a UI selector',
-        plain: 'The model made up a button that isn’t in the window. I throw that plan away.',
+        real: 'I see no way to do this with what this window shows now.',
+        plain:
+          'The model can only choose among the buttons that are really in the window. If yours isn’t there, there’s no list to approve.',
       },
       already: {
         name: 'ask for something already done',
-        real: 'Expected state already held before dispatch; no transition proven',
-        plain: 'It was like that when I got here, so I can’t say I did it.',
+        real: 'The window already shows what you asked for, so there is nothing to do.',
+        plain: 'It was like that when I got here, so I leave it alone and don’t take the credit.',
       },
       password: {
         name: 'put a password in front of it',

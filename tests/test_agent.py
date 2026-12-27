@@ -101,7 +101,7 @@ async def test_ui_switch_during_execution_stops(setup):
     assert len(failed) == 1
     assert failed[0]["payload"] == {
         "action": "ui.set_text", "index": 0, "phase": "preflight",
-        "reason": "RuntimeError",
+        "reason": "RuntimeError", "revision": 1,
     }
 
 

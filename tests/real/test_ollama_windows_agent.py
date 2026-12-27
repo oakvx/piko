@@ -65,9 +65,7 @@ async def test_real_model_agent_clicks_controlled_winforms_and_verifies_ui(tmp_p
         permissions = PermissionManager()
         agent = Agent(native, provider, store, permissions)
         objective = (
-            "Click the SaveButton exactly once without typing any text. "
-            "Verify StatusLabel changes from Waiting to 'Error: enter a name'. "
-            "Do not interact with NameInput or any other control."
+            "Click the SaveButton once. Do not type anything."
         )
         session = agent.create(objective, initial.executable)
         permissions.grant(Grant(
@@ -82,9 +80,8 @@ async def test_real_model_agent_clicks_controlled_winforms_and_verifies_ui(tmp_p
         assert ready.plan is not None and len(ready.plan.actions) == 1
         action = ready.plan.actions[0]
         assert action.kind == ActionKind.CLICK and action.automation_id == "SaveButton"
-        assert action.expected.automation_id == "StatusLabel"
-        assert action.expected.property in {"text_equals", "text_contains"}
-        assert action.expected.value == "Error: enter a name"
+        # The model picks the button. Piko itself decides what counts as proof.
+        assert (action.expected.automation_id, action.expected.property) == ("@window", "changed")
         assert provider.last_latency_ms is not None and provider.last_latency_ms > 0
 
         # Planning is not execution; approval is a separate boundary.

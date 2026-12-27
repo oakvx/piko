@@ -97,7 +97,7 @@ def test_picker_cancel_and_expiry_stop_hook(monkeypatch):
 
 def test_catalog_friendly_names_do_not_replace_executable_identity():
     assert app_catalog.display_name("FIREFOX.EXE") == "Firefox"
-    assert app_catalog.display_name("notepad.exe") == "Blocco note"
+    assert app_catalog.display_name("notepad.exe") == "Notepad"
     assert app_catalog.display_name("unique_helper.exe") == "Unique Helper"
 
 

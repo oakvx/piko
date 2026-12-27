@@ -321,3 +321,39 @@ async def test_native_scoped_capture_denial_invalidates_recording(tmp_path):
                and event["reason"] == "native_scope_denied"
                for event in manifest["events"])
     assert len(list((root / identifier).glob("frame-*.png"))) == 1
+
+
+@pytest.mark.asyncio
+async def test_recording_waits_for_the_chosen_window_and_never_reads_another(tmp_path, monkeypatch):
+    """The person presses "Watch me" in Piko, so Piko is in front at that moment."""
+    from piko import teach as module
+    from piko.windows import DesktopUnavailable
+
+    chosen = EventDesktop().observe().model_copy(update={"elements": []})
+
+    class Behind(EventDesktop):
+        looks = 0
+
+        def observe_scoped(self, approved, include_image=False):
+            assert approved.window_handle == chosen.window_handle
+            self.looks += 1
+            if self.looks < 3:
+                raise DesktopUnavailable("another window is in front")
+            return super().observe(include_image)
+
+        def observe(self, include_image=False):
+            raise AssertionError("Only the chosen window may be read")
+
+    desktop = Behind()
+    recorder = TeachRecorder(desktop, tmp_path / "demonstrations")
+    await recorder.start("demo.exe", seconds=2, window=chosen)
+    assert desktop.looks >= 3 and recorder.active_id
+    await recorder.stop()
+
+    async def soon(_seconds):
+        return None
+    desktop.looks = -1000
+    monkeypatch.setattr(module.asyncio, "sleep", soon)
+    with pytest.raises(module.TeachError, match="did not come to the front"):
+        await recorder.start("demo.exe", seconds=2, window=chosen)
+    assert recorder.active_id is None
