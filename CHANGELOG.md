@@ -21,6 +21,7 @@
 - Add the website in `apps/site`: a three.js desk at night with Poly Haven objects, in English and Italian. It shows a run with a simulated approval, the cases in which Piko stops, what it does and what it says. Messages quoted on the page are checked against the Python sources by a test.
 - The scene lowers its own quality when frames are late, and gives way to a picture on a computer that cannot draw it. The words and the simulated approval work without it.
 - Publish the website to GitHub Pages from `main`, after its tests pass.
+- Fix the website scene being black on real graphics cards: on the antialiased rim of the light cone one value fell below zero, and bloom spread the broken pixel over the screen. Broken pixels are now stopped before any blur, and a scene that still comes out black falls back to simpler effects or to the photograph.
 - Restyle the desktop app with the same colours, type and mascot. Interface text is now entirely in English.
 - Add **Reject** next to **Approve and run** for every route that waits for review. It cancels the session through the existing stop endpoint; nothing is dispatched.
 - Show that the bundled backend is starting, instead of asking an installed app's user for a token.

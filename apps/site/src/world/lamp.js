@@ -25,8 +25,8 @@ const CONE_VERTEX = /* glsl */ `
 const CONE_FRAGMENT = /* glsl */ `
   varying float vAlong; varying vec3 vN, vV; uniform vec3 uColor; uniform float uPower;
   void main() {
-    float f = pow(abs(dot(normalize(vN), normalize(vV))), 2.4);
-    gl_FragColor = vec4(uColor * f * pow(vAlong, 1.7) * uPower, 1.);
+    float f = pow(abs(dot(normalize(vN), normalize(vV))), 2.4), along = clamp(vAlong, 0., 1.); // on an antialiased edge it can go below zero, and pow() of that is not a number
+    gl_FragColor = vec4(uColor * f * pow(along, 1.7) * uPower, 1.);
   }`;
 
 export class Lamp extends THREE.Group {

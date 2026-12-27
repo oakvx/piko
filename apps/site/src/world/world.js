@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import {
   BloomEffect,
   DepthOfFieldEffect,
+  Effect,
   EffectComposer,
   EffectPass,
   NoiseEffect,
@@ -26,6 +27,21 @@ import { TvScreen } from './tv.js';
 
 /** Honey. absorb = how much each channel is eaten per 10 cm, scatter = what the lamp wakes up inside. */
 export const HONEY = { absorb: [0.1, 0.95, 4.4], scatter: [0.085, 0.038, 0.0055], ambient: '#2a2620', eye: '#1a0a03' };
+
+/** One pixel that is not a number, and bloom spreads it over the whole screen. This stops it first.
+    It looks at the bits, because a compiler may decide that comparing a number with itself is pointless. */
+class Guard extends Effect {
+  constructor() {
+    super(
+      'Guard',
+      /* glsl */ `void mainImage(const in vec4 c, const in vec2 uv, out vec4 o) {
+        bvec3 bad = equal(floatBitsToUint(c.rgb) & uvec3(0x7f800000u), uvec3(0x7f800000u));
+        o = vec4(bad.x ? 0. : c.r, bad.y ? 0. : c.g, bad.z ? 0. : c.b, 1.);
+      }`,
+      { blendFunction: BlendFunction.SRC },
+    );
+  }
+}
 
 const { lerp, clamp, smoothstep, damp } = THREE.MathUtils;
 const SPOOLS = ['filmstrip_projector_8mm_spool_feed', 'filmstrip_projector_8mm_spool_takeup'];
@@ -63,6 +79,8 @@ export class World {
     this.sway = { x: 0, y: 0 };
     this.cam = { at: V(STATIONS[0].cam.at), to: V(STATIONS[0].cam.to), fov: STATIONS[0].cam.fov };
     this.stopped = false;
+    this.proof = 0; // seconds of full light so far, until the picture has been looked at once
+    this.tooSlow = tooSlow;
     this.ray = new THREE.Raycaster();
     this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   }
@@ -210,6 +228,7 @@ export class World {
   /* ---- size and finish ------------------------------------------------------------------ */
   setLevel(level) {
     this.level = level;
+    this.proof = 0;
     this.composer?.dispose();
     this.composer = null;
     this.resize();
@@ -263,6 +282,7 @@ export class World {
       });
       c.addPass(ao);
     }
+    c.addPass(new EffectPass(this.camera, new Guard()));
     this.dof = null;
     if (q.dof) {
       this.dof = new DepthOfFieldEffect(this.camera, {
@@ -515,6 +535,19 @@ export class World {
     if (this.lamp.power > 0.02) this.caustics.render(this.renderer);
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
+    if (this.proof !== null) this.#prove(dt);
+  }
+
+  /** The lamp is on: is there anything to see? If a graphics card draws only black, try without effects, then give up. */
+  #prove(dt) {
+    if (this.lamp.power < 0.9) return;
+    this.proof += Math.min(dt, 0.1);
+    if (this.proof < 0.8) return;
+    this.proof = null;
+    if (!isBlack(this.canvas)) return;
+    if (this.level === 0) return void setTimeout(this.tooSlow);
+    this.auto = false;
+    this.setLevel(0);
   }
 
   frame(ms) {
@@ -526,6 +559,14 @@ export class World {
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
+}
+
+/** Must run in the same task as the drawing: after that the browser may clear the canvas. */
+function isBlack(canvas) {
+  const c = Object.assign(document.createElement('canvas'), { width: 32, height: 20 }),
+    x = c.getContext('2d');
+  x.drawImage(canvas, 0, 0, 32, 20);
+  return x.getImageData(0, 0, 32, 20).data.every((v, i) => i % 4 === 3 || v < 24);
 }
 
 const _a = new THREE.Vector3(),
