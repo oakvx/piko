@@ -566,6 +566,11 @@ main:focus,
   text-decoration-thickness: 0.09em;
   text-underline-offset: 0.2em;
 }
+.try .mark {
+  display: inline-block; /* not underlined with the rest */
+  color: var(--paper);
+  font-weight: 400;
+}
 .try button:hover,
 .try [aria-pressed='true'] {
   color: var(--honey-light);
