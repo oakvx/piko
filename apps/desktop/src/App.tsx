@@ -55,6 +55,9 @@ const STAGES: Record<string, string> = {
   'starting-runtime': 'Starting Ollama', 'downloading-model': 'Downloading the model',
 };
 
+/** Skills are kept under a short name: spaces become hyphens while you type. */
+const shortName = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-/, '').slice(0, 64);
+
 function timeString(iso: string) {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? 'Unknown time' : new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(date);
@@ -86,7 +89,7 @@ const EMPTY_ROUTE: Partial<Record<AgentState | 'offline', [string, string]>> = {
   planning: ['I am writing the route.', 'A local model can take a few minutes. I touch nothing while I write.'],
   failed: ['I could not write a route.', 'Nothing was touched. Try saying it another way.'],
   cancelled: ['Cancelled.', 'I will not go on from here. Give me a new goal when you want.'],
-  offline: ['I am not connected.', 'As soon as the local runtime answers, I am back.'],
+  offline: ['I am not connected.', 'As soon as my engine answers, I am back.'],
 };
 
 function RouteView({ session, events, focusedTarget, onFocus, frameAvailable, connected }: { session: Session | null; events: AgentEvent[]; focusedTarget: string | null; onFocus: (id: string) => void; frameAvailable: boolean; connected: boolean }) {
@@ -344,7 +347,7 @@ export default function App() {
         throw new Error('The chosen window is no longer available. Choose it again.');
       }
       setCoachState(await client.startCoach(selected.executable, selected.window_handle) as Awaited<ReturnType<PikoClient['coachStatus']>>);
-      setNotice('I am watching. Bring the game to the front; no desktop input is sent.');
+      setNotice('I am watching. Bring the game to the front.');
     });
   };
 
@@ -354,7 +357,7 @@ export default function App() {
       setCoachState(await client.stopCoach() as Awaited<ReturnType<PikoClient['coachStatus']>>);
       if (coachOverlay && isTauri()) await tauriInvoke('set_coach_overlay', { enabled: false });
       setCoachOverlay(false);
-      setNotice('I have stopped watching. No frames were saved.');
+      setNotice('I have stopped watching. I kept no pictures.');
     });
   };
 
@@ -754,7 +757,7 @@ export default function App() {
   </main>;
 
   if (coachOverlay) return <div className="coach-float">
-    <div className="coach-float-heading"><img className="wordmark" src={wordmark} alt="Piko" /><span>{coachState?.stage || 'Connecting'}, {coachState?.frames || 0} frames</span></div>
+    <div className="coach-float-heading"><img className="wordmark" src={wordmark} alt="Piko" /><span>{coachState?.stage || 'Connecting'}, {coachState?.frames || 0} pictures</span></div>
     <p className="coach-float-advice">{coachState?.advice || 'Bring the game you approved to the front and I will start.'}</p>
     {coachState?.error && <p className="inline-error">{coachState.error}</p>}
     <div className="buttons"><button type="button" className="quiet-button" onClick={toggleCoachOverlay}>Expand</button><button type="button" className="quiet-button" onClick={endCoaching}>Stop coaching</button></div>
@@ -776,7 +779,7 @@ export default function App() {
 
       {error && <div className="banner banner--error" role="alert"><span>{error}</span><button type="button" aria-label="Dismiss error" onClick={() => setError('')}><Mark name="close" size={16} /></button></div>}
       {notice && <div className="banner" role="status"><span>{notice}</span><button type="button" aria-label="Dismiss notice" onClick={() => setNotice('')}><Mark name="close" size={16} /></button></div>}
-      {connected && setupState && !setupState.running && setupState.stage !== 'ready' && !modelSelection.reasoning && <div className="banner" role="status"><span>I have no local model yet, so I cannot write routes. I can choose one for this computer and install it.</span><button type="button" className="link-button" onClick={() => setLens('system')}>Set up local AI</button></div>}
+      {connected && setupState && !setupState.running && setupState.stage !== 'ready' && !modelSelection.reasoning && <div className="banner" role="status"><span>I have no local model yet, so I cannot write routes. I can choose one for this computer and install it.</span><button type="button" className="link-button" onClick={() => setLens('system')}>Get a model</button></div>}
       {!connected && <div className="banner banner--error" role="alert"><span>My engine does not answer. I can do nothing until it is back.</span><button type="button" className="link-button" onClick={() => void refresh()}>Try again</button></div>}
 
       {lens === 'work' && <>
@@ -828,7 +831,7 @@ export default function App() {
         {session?.plan && session.state === 'completed' && !session.adaptive && (session.route_revision ?? 0) <= 1 && !session.route_continues && <section className="keep">
           <div><h2>Keep this route</h2><p className="note">I put it in the Library, so next time you do not have to explain it.</p></div>
           <form onSubmit={storeDraft}>
-            <input aria-label="Name" title="Small letters, numbers and hyphens" placeholder="a-short-name" pattern="[a-z0-9][a-z0-9-]{0,63}" value={slug} onChange={e => setSlug(e.target.value)} required />
+            <input aria-label="Name" title="Small letters, numbers and hyphens" placeholder="a-short-name" pattern="[a-z0-9][a-z0-9-]{0,63}" value={slug} onChange={e => setSlug(shortName(e.target.value))} required />
             <input aria-label="Description" placeholder="What does it do?" value={skillDescription} onChange={e => setSkillDescription(e.target.value)} required />
             <button type="submit" className="quiet-button" disabled={!!busy || !connected}>Keep it</button>
           </form>
@@ -865,8 +868,8 @@ export default function App() {
           <h2>Is this what you did?</h2>
           <p className="note">I found {teachAnalysis.steps.length} {teachAnalysis.steps.length === 1 ? 'click' : 'clicks'} and recognized {teachAnalysis.steps.filter(step => step.automation_id).length}. Add what is missing and take out what is wrong.</p>
           <form onSubmit={saveCorrectedDemonstration}>
-            <label htmlFor="teach-draft-slug">Name, in small letters and hyphens</label>
-            <input id="teach-draft-slug" pattern="[a-z0-9][a-z0-9-]{0,63}" value={teachSlug} onChange={e => setTeachSlug(e.target.value)} required />
+            <label htmlFor="teach-draft-slug">Name, for example save-note</label>
+            <input id="teach-draft-slug" pattern="[a-z0-9][a-z0-9-]{0,63}" value={teachSlug} onChange={e => setTeachSlug(shortName(e.target.value))} required />
             <label htmlFor="teach-draft-desc">What does it do?</label>
             <input id="teach-draft-desc" value={teachDescription} onChange={e => setTeachDescription(e.target.value)} required />
             <TeachStepEditor value={teachPlanJson}
@@ -928,25 +931,25 @@ export default function App() {
               computer and not kept. I press nothing.</span></label>
           <div className="buttons">
             {coachState?.active ? <>
-              <button className="primary-button" type="button" onClick={endCoaching}><Mark name="stop" /> Stop local capture</button>
+              <button className="primary-button" type="button" onClick={endCoaching}><Mark name="stop" /> Stop watching</button>
               <button className="quiet-button" type="button" onClick={toggleCoachOverlay}>Keep a small window on top</button>
             </> : <button className="primary-button" type="button" onClick={beginCoaching}
               disabled={!coachConsent || !coachTarget || !modelSelection.vision || !!busy}>Start watching</button>}
           </div>
           {!modelSelection.vision && <p className="inline-error">Choose or install a local vision model in System first.</p>}
-          <p className="note">Piko analyzes only the selected game window while it is in front. Exclusive-fullscreen titles may block capture; borderless or windowed mode works better.</p>
+          <p className="note">I look only while the game is in front. If a full-screen game stays black to me, use its borderless or windowed mode.</p>
         </div>
         <div className="coach-advice">
           <PikoStage state={connected ? coachState?.active ? 'observing' : 'idle' : 'offline'} />
           <p className="coach-words">{coachState?.advice || 'My advice will appear here.'}</p>
-          <p className="note">{coachState?.stage || 'Not started'}. {coachState?.frames || 0} frames analyzed{coachState?.observed_at ? `, the last at ${timeString(coachState.observed_at)}` : ''}.</p>
+          <p className="note">{coachState?.stage || 'Not started'}. {coachState?.frames || 0} pictures read{coachState?.observed_at ? `, the last at ${timeString(coachState.observed_at)}` : ''}.</p>
           {coachState?.error && <p className="inline-error">{coachState.error}</p>}
         </div>
       </section>}
 
       {lens === 'system' && <div className="system">
         <section>
-          <h2>Set up local AI</h2>
+          <h2>Get a model</h2>
           <p className="note">I need a language model to understand what you ask. It runs on this computer, and what you write stays here. This is the one I suggest for your hardware.</p>
           {setupState ? <>
             <dl className="facts">
@@ -968,19 +971,19 @@ export default function App() {
         <section>
           <h2>Models in use</h2>
           <dl className="facts">
-            <div><dt>Reasoning</dt><dd>{modelSelection.reasoning || 'Not reported'}</dd></div>
-            <div><dt>Vision</dt><dd>{modelSelection.vision || 'Not configured'}</dd></div>
+            <div><dt>Writes the routes</dt><dd>{modelSelection.reasoning || 'Not reported'}</dd></div>
+            <div><dt>Looks at pictures</dt><dd>{modelSelection.vision || 'Not configured'}</dd></div>
             <div><dt>Found in Ollama</dt><dd>{modelError ? 'Unavailable' : models === null ? 'Checking…' : `${models.length} installed`}</dd></div>
           </dl>
           {modelError && <p className="inline-error">{modelError}</p>}
           {!!models?.length && <ul className="model-list">{models.map(model => <li key={model.name}><code>{model.name}</code><small>{model.details?.parameter_size || 'size not reported'}</small></li>)}</ul>}
           {models && models.length > 0 && <>
-            <label htmlFor="reasoning-model">Reasoning model</label>
+            <label htmlFor="reasoning-model">Model that writes the routes</label>
             <select id="reasoning-model" value={chosenReasoning} onChange={e => setChosenReasoning(e.target.value)}>
               <option value="">Select installed model</option>
               {models.map(model => <option key={model.name} value={model.name}>{model.name}</option>)}
             </select>
-            <label htmlFor="vision-model">Vision model (optional)</label>
+            <label htmlFor="vision-model">Model that looks at pictures (optional)</label>
             <select id="vision-model" value={chosenVision} onChange={e => setChosenVision(e.target.value)}>
               <option value="">None</option>
               {models.map(model => <option key={model.name} value={model.name}>{model.name}</option>)}
@@ -997,10 +1000,10 @@ export default function App() {
         <section>
           <h2>Connection</h2>
           <dl className="facts">
-            <div><dt>Local runtime</dt><dd>{connected ? 'Connected' : 'Disconnected'}</dd></div>
+            <div><dt>My engine</dt><dd>{connected ? 'Connected' : 'Disconnected'}</dd></div>
             <div><dt>Address</dt><dd><code>127.0.0.1:{backendPort}</code></dd></div>
             <div><dt>Computer</dt><dd>{health ? (health.platform === 'nt' ? 'Windows' : 'Not Windows, so nothing can be automated') : 'Unavailable'}</dd></div>
-            <div><dt>Active input sessions</dt><dd>{health ? health.active_session_count : 'Unknown'}</dd></div>
+            <div><dt>Work in progress</dt><dd>{health ? health.active_session_count : 'Unknown'}</dd></div>
           </dl>
           <div className="buttons"><button type="button" className="quiet-button" onClick={() => { setToken(''); setHealth(null); setFrame(null); setSession(null); setConnected(false); }}>Disconnect this window</button></div>
           <h2>Permissions</h2>

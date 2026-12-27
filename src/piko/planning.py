@@ -49,6 +49,16 @@ _STATIC = frozenset({"text", "image", "separator", "pane", "group", "tooltip", "
                      "document", "custom"})
 _SEARCH = re.compile(r"search|urlbar|omnibox|address bar|cerca|barra degli indirizzi|"
                      r"buscar|suche|recherch|pesquis|zoek|\badd (a|an|new)\b|aggiungi")
+# A small model told "do not send it" sometimes looks for something else to press, and finds
+# Discard. A control that throws things away is offered only when the goal talks about that.
+_THROWS_AWAY = re.compile(
+    r"\W*(discard|delete|remove|erase|empty|format|uninstall|reset|elimina|cancella|rimuovi|scarta|svuota|"
+    r"formatta|disinstalla|ripristina|eliminar|borrar|quitar|descartar|vaciar|supprimer|effacer|retirer|"
+    r"vider|loschen|entfernen|verwerfen|leeren|excluir|apagar|remover)\b")
+_WANTS_AWAY = re.compile(
+    r"\b(discard|delet|remov|eras|empt|format|uninstall|reset|clear|clean|trash|throw|get rid|wipe|drop|undo|"
+    r"elimin|cancell|rimuov|togli|toglier|scart|svuot|butta|disinstall|ripristin|pulisci|"
+    r"borr|quit|descart|vacia|supprim|efface|retir|vide|enlev|losch|entfern|verwerf|leer|exclu|apag|remov)")
 _FRAME = frozenset({"minimize", "maximize", "restore", "close", "minimize-restore",
                     "upbutton", "downbutton", "uppagebutton", "downpagebutton",
                     "smallincrement", "smalldecrement", "largeincrement", "largedecrement",
@@ -154,6 +164,7 @@ def _line(name: str | None, element: UIElement) -> str:
 def list_controls(objective: str, observation: Observation) -> Listing:
     """Choose what fits in a short prompt: fields first, then what the goal talks about."""
     wanted = _words(objective)
+    may_throw_away = _WANTS_AWAY.search(_plain(objective)) is not None
     keypad = _keypad(observation)
     digits = {id(element) for element in keypad.values()}
     usable: list[tuple[int, int, UIElement]] = []
@@ -172,6 +183,8 @@ def list_controls(objective: str, observation: Observation) -> Listing:
             usable.append((-8 - overlap, order, element))
         elif _is_clickable(element):
             if not element.enabled or element.automation_id.casefold() in _FRAME:
+                continue
+            if not may_throw_away and _THROWS_AWAY.match(_plain(element.name)):
                 continue
             weight = {"hyperlink": 0, "listitem": 0, "dataitem": 0, "treeitem": 0}.get(
                 element.control_type.casefold(), 2)
@@ -335,6 +348,15 @@ def build_plan(objective: str, answer: WireAnswer, listing: Listing) -> Plan:
             continue
         element = listing.controls[step.on or ""]
         key = element.automation_id
+        if step.do == "click" and is_editable(element) and element.control_type != "ComboBox":
+            # Small models "click" the field they have just filled. In a search field that
+            # can only mean Enter; anywhere else there is nothing to do.
+            if key == last_field and _SEARCH.search(
+                    _plain(f"{element.automation_id} {element.name}")):
+                actions.append(Action(
+                    kind="keyboard.hotkey", keys=["enter"], timeout_seconds=10, automation_id=key,
+                    expected=Expectation(automation_id="@window", property="changed")))
+            continue
         if step.do == "click":
             own = key if element.state in {"on", "off"} else "@window"
             actions.append(Action(kind="ui.click", automation_id=key, timeout_seconds=10,
