@@ -49,6 +49,12 @@ function Mark({ name, size = 18 }: { name: 'stop' | 'pause' | 'play' | 'eye' | '
   return <svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{parts[name]}</svg>;
 }
 
+/** What the set-up is doing, for a person who waits. */
+const STAGES: Record<string, string> = {
+  'downloading-runtime': 'Downloading Ollama', 'verifying-signature': 'Checking that Ollama is genuine', 'installing-runtime': 'Installing Ollama',
+  'starting-runtime': 'Starting Ollama', 'downloading-model': 'Downloading the model',
+};
+
 function timeString(iso: string) {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? 'Unknown time' : new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(date);
@@ -595,7 +601,7 @@ export default function App() {
         expected: { automation_id: '@window', property: 'changed', value: null },
       }));
       setTeachPlanJson(JSON.stringify({
-        objective: teachDescription || 'What I was shown',
+        objective: 'What I was shown',
         explanation: 'Steps taken from what I was shown',
         actions,
       }, null, 2));
@@ -606,7 +612,7 @@ export default function App() {
     event.preventDefault();
     if (!client || !demonstration || !teachAnalysis || !teachCorrectionConfirmed) return;
     void attempt('teach-correction', async () => {
-      const plan = JSON.parse(teachPlanJson) as Plan;
+      const plan = { ...(JSON.parse(teachPlanJson) as Plan), objective: teachDescription };
       await client.saveTeachDraft(
         demonstration.id, teachSlug, teachDescription, plan, teachCorrectionConfirmed);
       setSkills(await client.skills());
@@ -861,7 +867,7 @@ export default function App() {
           <form onSubmit={saveCorrectedDemonstration}>
             <label htmlFor="teach-draft-slug">Name, in small letters and hyphens</label>
             <input id="teach-draft-slug" pattern="[a-z0-9][a-z0-9-]{0,63}" value={teachSlug} onChange={e => setTeachSlug(e.target.value)} required />
-            <label htmlFor="teach-draft-desc">Description</label>
+            <label htmlFor="teach-draft-desc">What does it do?</label>
             <input id="teach-draft-desc" value={teachDescription} onChange={e => setTeachDescription(e.target.value)} required />
             <TeachStepEditor value={teachPlanJson}
               targets={teachAnalysis.observed_targets ?? []}
@@ -941,7 +947,7 @@ export default function App() {
       {lens === 'system' && <div className="system">
         <section>
           <h2>Set up local AI</h2>
-          <p className="note">Piko recommends models from the RAM, CPU and NVIDIA VRAM it finds. You can change them before downloading. No screenshots or prompts leave your computer.</p>
+          <p className="note">I need a language model to understand what you ask. It runs on this computer, and what you write stays here. This is the one I suggest for your hardware.</p>
           {setupState ? <>
             <dl className="facts">
               <div><dt>Memory and processor</dt><dd>{setupState.hardware.ram_gb} GB, {setupState.hardware.cpu_cores} {setupState.hardware.cpu_cores === 1 ? 'core' : 'cores'}</dd></div>
@@ -949,13 +955,13 @@ export default function App() {
               <div><dt>Free disk</dt><dd>{setupState.hardware.free_disk_gb} GB</dd></div>
             </dl>
             <p className="note">{setupState.hardware.note}</p>
-            <label htmlFor="setup-reasoning">Recommended reasoning model</label>
+            <label htmlFor="setup-reasoning">Model that writes the routes</label>
             <select id="setup-reasoning" value={setupReasoning} onChange={e => { setSetupReasoning(e.target.value); setSetupConsent(false); }} disabled={setupState.running}><option value="qwen3:4b-instruct">Qwen 3, 4B (2.5 GB)</option><option value="qwen2.5:1.5b">Qwen 2.5, 1.5B (1 GB, for small computers, less reliable)</option><option value="qwen3:8b">Qwen 3, 8B (5.2 GB, needs a strong graphics card)</option><option value="qwen3:4b">Qwen 3, 4B thinking (2.5 GB, slower)</option></select>
-            <label htmlFor="setup-vision">Local vision model</label>
-            <select id="setup-vision" value={setupVision} onChange={e => { setSetupVision(e.target.value); setSetupConsent(false); }} disabled={setupState.running}><option value="none">None (text and UIA only)</option><option value="qwen3-vl:2b-instruct">Qwen 3 VL, 2B (screen analysis)</option></select>
-            <label className="consent"><input type="checkbox" checked={setupConsent} onChange={e => setSetupConsent(e.target.checked)} disabled={setupState.running} /><span>Install the official signed Ollama runtime if missing, and download the selected models from the Ollama registry. This requires internet access, disk space and may use several GB.</span></label>
-            <button type="button" className="primary-button" disabled={!setupConsent || setupState.running || !!busy} onClick={installLocalAI}>{setupState.running ? 'Installing local AI…' : 'Install recommended local AI'}</button>
-            <p className="note" role="status">{setupState.stage === 'ready' ? `Local inference ready: ${setupState.reasoning}` : `Stage: ${setupState.stage}${setupState.running ? `, ${setupState.progress}%` : ''}. About ${setupState.hardware.estimate_download_gb} GB of models.`}</p>
+            <label htmlFor="setup-vision">Model that looks at pictures, for Coach</label>
+            <select id="setup-vision" value={setupVision} onChange={e => { setSetupVision(e.target.value); setSetupConsent(false); }} disabled={setupState.running}><option value="none">None</option><option value="qwen3-vl:2b-instruct">Qwen 3 VL, 2B (1.9 GB)</option></select>
+            <label className="consent"><input type="checkbox" checked={setupConsent} onChange={e => setSetupConsent(e.target.checked)} disabled={setupState.running} /><span>Download these models and, if it is missing, install Ollama, the program that runs them. It takes some GB and an internet connection.</span></label>
+            <button type="button" className="primary-button" disabled={!setupConsent || setupState.running || !!busy} onClick={installLocalAI}>{setupState.running ? 'Installing…' : 'Install'}</button>
+            <p className="note" role="status">{setupState.stage === 'ready' ? 'Ready. You can write a goal now.' : setupState.running ? `${STAGES[setupState.stage] ?? 'Working'}, ${setupState.progress}%. You can keep using this computer.` : modelSelection.reasoning ? `${modelSelection.reasoning} is ready to use.` : `About ${setupState.hardware.estimate_download_gb} GB to download.`}</p>
             {setupState.error && <p className="inline-error" role="alert">{setupState.error}</p>}
           </> : <p className="note">Checking this computer…</p>}
         </section>
@@ -998,7 +1004,7 @@ export default function App() {
           </dl>
           <div className="buttons"><button type="button" className="quiet-button" onClick={() => { setToken(''); setHealth(null); setFrame(null); setSession(null); setConnected(false); }}>Disconnect this window</button></div>
           <h2>Permissions</h2>
-          <p className="note">Pictures are taken only when you ask. No background screenshots are streamed by this interface. A plan must be reviewed before desktop actions. No external AI endpoint is configured.</p>
+          <p className="note">I take pictures only when you ask. I touch a window only after you approve. The model runs on this computer.</p>
           {session && <div className="buttons"><button type="button" className="quiet-button" disabled={!!busy} onClick={() => client && invoke('revoke', () => client.revoke(session.app_executable), `Permission for ${session.app_executable} revoked.`)}>Revoke permission: {session.app_executable}</button></div>}
         </section>
       </div>}
@@ -1013,7 +1019,7 @@ export default function App() {
 
     <footer className="foot">
       <ol aria-label="Steps of a route">{STEPS.map(step => <li key={step.title} aria-current={connected && session && step.states.includes(session.state) ? 'step' : undefined}>{step.title}</li>)}</ol>
-      <p>Alpha. No hidden telemetry.</p>
+      <p>Alpha. Nothing leaves this computer.</p>
     </footer>
   </div>;
 }

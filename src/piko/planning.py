@@ -64,7 +64,8 @@ def is_editable(element: UIElement) -> bool:
 
 
 def is_text_area(element: UIElement) -> bool:
-    return element.control_type.casefold() == "document"
+    return (element.control_type.casefold() == "document" or element.multiline
+            or "\n" in (element.value or "").replace("\r", "\n").rstrip())
 
 
 def _is_clickable(element: UIElement) -> bool:

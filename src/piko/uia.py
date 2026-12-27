@@ -117,6 +117,9 @@ class Control:
             self._replace_selection(text, append)
         elif "Value" in self.patterns and not append:
             self._pattern("Value").SetValue(text)
+        elif append and "Value" in self.patterns and self.kind == "Edit":
+            field = self._pattern("Value")
+            field.SetValue((field.CurrentValue or "").rstrip() + text)
         elif append:
             type_keys(text)
         else:
@@ -131,12 +134,18 @@ class Control:
         send.restype = ctypes.c_ssize_t
         answer = ctypes.c_size_t()
         buffer = ctypes.create_unicode_buffer(text.replace("\n", "\r\n"))
-        end = ctypes.c_void_p(-1)
-        # Select all, then for an addition collapse the selection to the end.
-        steps = [(0x00B1, 0, end)] + ([(0x00B1, ctypes.c_size_t(-1).value, end)] if append else [])
-        for message, wparam, lparam in [*steps, (0x00C2, 1, ctypes.cast(buffer, ctypes.c_void_p))]:
+
+        def tell(message: int, wparam: int, lparam) -> int:
             if not send(self.hwnd, message, wparam, lparam, 0x0002, 4000, ctypes.byref(answer)):
                 raise ControlUnavailable("The field did not accept the text")
+            return answer.value
+
+        if append:
+            end = tell(0x000E, 0, None)  # its length: put the cursor after the last character
+            tell(0x00B1, end, ctypes.c_void_p(end))
+        else:
+            tell(0x00B1, 0, ctypes.c_void_p(-1))
+        tell(0x00C2, 1, ctypes.cast(buffer, ctypes.c_void_p))
 
     def _choose(self, text: str) -> None:
         api, constants = _automation()
@@ -175,7 +184,7 @@ _PATTERNS = ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse", "Value", "Te
 _PROPERTIES = ("AutomationId", "Name", "ControlType", "IsEnabled", "IsPassword",
                "BoundingRectangle", "IsKeyboardFocusable", "ClassName", "NativeWindowHandle",
                "ValueValue", "ValueIsReadOnly", "ToggleToggleState", "SelectionItemIsSelected",
-               "ExpandCollapseExpandCollapseState", "LegacyIAccessibleDefaultAction",
+               "ExpandCollapseExpandCollapseState", "LegacyIAccessibleDefaultAction", "AriaProperties",
                *(f"Is{name}PatternAvailable" for name in _PATTERNS))
 
 
@@ -188,6 +197,17 @@ def _document_text(native) -> str | None:
     if read_only is True:
         return None
     return whole.GetText(MAX_CHARACTERS)
+
+
+def _takes_many_lines(row: dict) -> bool:
+    """Notepad and many programs call a whole page of text an ordinary field."""
+    if "multiline=true" in str(row["AriaProperties"] or "").casefold():
+        return True
+    hwnd = int(row["NativeWindowHandle"] or 0)
+    if not hwnd or not _EDIT_CLASS.match(str(row["ClassName"] or "")):
+        return False
+    style = ctypes.windll.user32.GetWindowLongW(wintypes.HWND(hwnd), -16)
+    return bool(style & 0x0004)  # ES_MULTILINE
 
 
 def controls(hwnd: int) -> list[Control]:
@@ -252,7 +272,8 @@ def controls(hwnd: int) -> list[Control]:
             automation_id=key, name=name, control_type=kind,
             value=None if value is None else value[:MAX_CHARACTERS],
             enabled=row["IsEnabled"] is True, is_password=password, bounds=bounds,
-            editable=editable, clickable=clickable, state=state)
+            editable=editable, clickable=clickable, state=state,
+            multiline=kind == "Document" or (kind == "Edit" and _takes_many_lines(row)))
         result.append(Control(native, element, kind, str(row["ClassName"] or ""),
                               int(row["NativeWindowHandle"] or 0), patterns))
     return result
