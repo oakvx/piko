@@ -12,8 +12,6 @@ missing model fails instead of silently making the acceptance appear green.
 """
 from __future__ import annotations
 
-import base64
-import io
 import os
 import time
 
@@ -21,12 +19,40 @@ import pytest
 
 from piko.contracts import Observation, UIElement
 from piko.ollama import OllamaProvider
+from piko.pixels import png_base64
 
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PIKO_REAL_OLLAMA") != "1",
     reason="Requires explicitly authorized local Ollama inference test",
 )
+
+
+# Enough of an alphabet for one picture, five by seven dots a letter.
+LETTERS = {
+    "A": "01110 10001 10001 11111 10001 10001 10001", "E": "11111 10000 10000 11110 10000 10000 11111",
+    "G": "01110 10001 10000 10111 10001 10001 01110", "I": "01110 00100 00100 00100 00100 00100 01110",
+    "N": "10001 11001 10101 10011 10001 10001 10001", "S": "01111 10000 10000 01110 00001 00001 11110",
+    "T": "11111 00100 00100 00100 00100 00100 00100", "U": "10001 10001 10001 10001 10001 10001 01110",
+    "V": "10001 10001 10001 10001 10001 01010 00100", "W": "10001 10001 10001 10101 10101 11011 10001",
+    ":": "00000 00100 00100 00000 00100 00100 00000", " ": "00000 00000 00000 00000 00000 00000 00000",
+}
+
+
+def picture_of(*lines: str) -> str:
+    dot, width, height = 4, 420, 40 + 56 * len(lines)
+    pixels = bytearray(b"\xff" * (width * height * 3))
+    for row, line in enumerate(lines):
+        for column, letter in enumerate(line):
+            for y, dots in enumerate(LETTERS[letter].split()):
+                for x, on in enumerate(dots):
+                    if on == "0":
+                        continue
+                    left = 20 + (column * 6 + x) * dot
+                    for line_y in range(20 + row * 56 + y * dot, 20 + row * 56 + (y + 1) * dot):
+                        start = (line_y * width + left) * 3
+                        pixels[start:start + dot * 3] = bytes(dot * 3)
+    return png_base64(bytes(pixels), (width, height))
 
 
 @pytest.mark.asyncio
@@ -72,20 +98,12 @@ async def test_real_local_vision_model_interprets_image():
     vision = os.environ.get("PIKO_OLLAMA_VISION_MODEL")
     assert vision, "Set PIKO_OLLAMA_VISION_MODEL to an installed local vision model"
     reasoning = os.environ.get("PIKO_OLLAMA_REASONING_MODEL") or vision
-    from PIL import Image, ImageDraw
-
-    image = Image.new("RGB", (400, 160), "white")
-    draw = ImageDraw.Draw(image)
-    draw.text((20, 35), "SAVE", fill="black")
-    draw.text((20, 95), "Status: Waiting", fill="black")
-    buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
     observation = Observation(
         window_title="Controlled synthetic screenshot (real inference)",
         process_id=25,
         executable="demo.exe",
         elements=[],
-        image_base64=base64.b64encode(buffer.getvalue()).decode("ascii"),
+        image_base64=picture_of("SAVE", "STATUS: WAITING"),
     )
     provider = OllamaProvider(reasoning_model=reasoning, vision_model=vision, timeout=300)
     try:

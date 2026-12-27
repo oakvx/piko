@@ -2,6 +2,8 @@ import type { AgentEvent, ApplicationWindow, InstalledApplication, WindowPickSta
 
 const DEFAULT_ORIGIN = 'http://127.0.0.1:8765';
 
+const identity = ({ window_handle, process_id, process_started_at }: ApplicationWindow) => ({ window_handle, process_id, process_started_at });
+
 /** The credential lives only in React memory, never localStorage or the URL. */
 export class PikoClient {
   constructor(private readonly token: string, private readonly origin = DEFAULT_ORIGIN) {}
@@ -35,7 +37,7 @@ export class PikoClient {
       if (controller.signal.aborted) {
         throw new Error('The local request took too long. Check the state of the session before you try again.');
       }
-      if (error instanceof TypeError) throw new Error(`Cannot reach the Piko backend at ${this.origin}.`);
+      if (error instanceof TypeError) throw new Error('Piko’s engine does not answer. Close Piko and open it again.');
       throw error;
     } finally {
       window.clearTimeout(timer);
@@ -57,7 +59,7 @@ export class PikoClient {
     return this.request<{
       stage: string; progress: number; error: string | null;
       reasoning: string | null; vision: string | null; running: boolean;
-      ollama_installed: boolean;
+      ollama_installed: boolean; ollama_running?: boolean | null;
       hardware: { ram_gb: number; cpu_cores: number; gpu_vram_gb: number | null;
                   free_disk_gb: number; reasoning_model: string;
                   vision_model: string | null; estimate_download_gb: number; note: string };
@@ -77,9 +79,9 @@ export class PikoClient {
   session(id: string) { return this.request<Session>(`/sessions/${encodeURIComponent(id)}`); }
   events(id: string) { return this.request<AgentEvent[]>(`/sessions/${encodeURIComponent(id)}/events`); }
   skills() { return this.request<Skill[]>('/skills'); }
-  reviewSkill(slug: string, parameters: Record<string, string> = {}) {
+  reviewSkill(slug: string, parameters: Record<string, string>, target: ApplicationWindow) {
     return this.request<Session>(`/skills/${encodeURIComponent(slug)}/review`, {
-      method: 'POST', body: JSON.stringify({ authorize_foreground_app: true, parameters }),
+      method: 'POST', body: JSON.stringify({ authorize_foreground_app: true, parameters, ...identity(target) }),
     });
   }
   async exportSkill(slug: string): Promise<Blob> {
@@ -147,7 +149,7 @@ export class PikoClient {
     await this.request<{ accepted: boolean }>(
       `/sessions/${encodeURIComponent(id)}/plan/start`, { method: 'POST' },
     );
-    const deadline = Date.now() + 480_000;
+    const deadline = Date.now() + 900_000;
     while (Date.now() < deadline) {
       await new Promise<void>(resolve => window.setTimeout(resolve, 1500));
       const current = await this.session(id);
@@ -169,9 +171,9 @@ export class PikoClient {
   emergencyStop() { return this.request('/emergency-stop', { method: 'POST' }); }
   observe(id: string) { return this.request<Observation>(`/sessions/${encodeURIComponent(id)}/observation`); }
   teachStatus() { return this.request<{ recording: boolean; id: string | null }>('/teach/status'); }
-  startTeach(executable: string, seconds: number) {
+  startTeach(target: ApplicationWindow, seconds: number) {
     return this.request<{ id: string; recording: boolean }>(`/teach/start?seconds=${seconds}`, {
-      method: 'POST', body: JSON.stringify({ executable, profile: 'observe', session_id: 'teach' }),
+      method: 'POST', body: JSON.stringify({ executable: target.executable, profile: 'observe', session_id: 'teach', ...identity(target) }),
     });
   }
   latestTeach() { return this.request<Demonstration>('/teach/latest'); }

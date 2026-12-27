@@ -184,3 +184,36 @@ def test_packaged_runtime_restores_selected_models_without_cloud_calls(tmp_path)
         assert app.state.agent.vision is not None
     finally:
         app.state.agent.memory.close()
+
+
+@pytest.mark.asyncio
+async def test_installed_ollama_is_started_again_and_its_model_is_used(monkeypatch):
+    """After a restart of the computer nobody starts Ollama, and Piko must not stay deaf."""
+    from piko import setup as module
+
+    running, saved = [], []
+
+    async def check():
+        return bool(running)
+
+    class Provider:
+        reasoning_model, vision_model = "", None
+
+        async def models(self):
+            return [{"name": "something-else:7b"}, {"name": "qwen2.5:1.5b"}]
+
+    monkeypatch.setattr(module, "check_service", check)
+    monkeypatch.setattr(module, "find_ollama_binary", lambda: None)
+    provider = Provider()
+    coordinator = SetupCoordinator(provider, saved.append)
+    assert await coordinator.wake() is False and not provider.reasoning_model
+    monkeypatch.setattr(module, "find_ollama_binary", lambda: "ollama.exe")
+    started = []
+    monkeypatch.setattr(module.subprocess, "Popen",
+                        lambda args, **_: (started.append(args), running.append(True)))
+    assert await coordinator.wake() is True
+    assert started == [["ollama.exe", "serve"]]
+    assert provider.reasoning_model == "qwen2.5:1.5b" and saved == [None]
+    assert coordinator.status()["ollama_running"] is True
+    await coordinator.wake()
+    assert len(started) == 1

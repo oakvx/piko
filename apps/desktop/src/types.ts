@@ -4,13 +4,15 @@ export type Access = 'observe' | 'limited' | 'full';
 
 export interface Expectation {
   automation_id: string;
-  property: 'exists' | 'text_equals' | 'text_contains' | 'enabled' | 'window_title_changed' | 'structure_changed';
+  property: 'exists' | 'text_equals' | 'text_contains' | 'enabled' | 'window_title_changed' | 'structure_changed' | 'changed' | 'shows_number';
   value: string | boolean | null;
 }
 export interface Action {
   kind: 'ui.click' | 'ui.set_text' | 'keyboard.hotkey' | 'wait.condition';
   automation_id: string | null;
   text: string | null;
+  mode?: 'replace' | 'append';
+  label?: string | null;
   keys: string[];
   timeout_seconds: number;
   expected: Expectation;
@@ -19,6 +21,7 @@ export interface Plan {
   objective: string;
   explanation: string;
   actions: Action[];
+  continues?: boolean;
 }
 export interface Session {
   id: string;

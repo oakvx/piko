@@ -11,7 +11,7 @@ def test_show_friendly_firefox_name():
 
 
 def test_show_localized_notepad_name():
-    assert display_name("notepad.exe") == "Blocco note"
+    assert display_name("notepad.exe") == "Notepad"
 
 
 def test_present_unrecognized_executable_humanely():

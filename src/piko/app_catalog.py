@@ -17,19 +17,19 @@ FRIENDLY_NAMES = {
     "firefox.exe": "Firefox",
     "chrome.exe": "Google Chrome",
     "msedge.exe": "Microsoft Edge",
-    "notepad.exe": "Blocco note",
+    "notepad.exe": "Notepad",
     "notepad++.exe": "Notepad++",
     "code.exe": "Visual Studio Code",
     "winword.exe": "Microsoft Word",
     "excel.exe": "Microsoft Excel",
     "powerpnt.exe": "Microsoft PowerPoint",
-    "explorer.exe": "Esplora file",
+    "explorer.exe": "File Explorer",
     "discord.exe": "Discord",
     "spotify.exe": "Spotify",
     "steam.exe": "Steam",
     "vlc.exe": "VLC",
     "mspaint.exe": "Paint",
-    "calc.exe": "Calcolatrice",
+    "calc.exe": "Calculator",
     "ms-teams.exe": "Microsoft Teams",
     "teams.exe": "Microsoft Teams",
     "obs64.exe": "OBS Studio",
@@ -37,7 +37,7 @@ FRIENDLY_NAMES = {
     "photoshop.exe": "Adobe Photoshop",
     "illustrator.exe": "Adobe Illustrator",
     "devenv.exe": "Visual Studio",
-    "windowsterminal.exe": "Terminale Windows",
+    "windowsterminal.exe": "Windows Terminal",
 }
 
 
@@ -47,7 +47,7 @@ def display_name(executable: str) -> str:
     if key in FRIENDLY_NAMES:
         return FRIENDLY_NAMES[key]
     label = re.sub(r"(?i)\.exe$", "", key).replace("_", " ").replace("-", " ")
-    return label.strip().title()[:70] or "Applicazione"
+    return label.strip().title()[:70] or "Program"
 
 
 def _start_menu_roots() -> tuple[Path, ...]:

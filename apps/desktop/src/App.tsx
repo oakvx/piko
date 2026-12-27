@@ -6,6 +6,7 @@ import wordmark from './brand/wordmark.svg';
 import PikoGlyph, { PikoStage } from './PikoGlyph';
 import ApplicationPicker, { suggestedApps } from './ApplicationPicker';
 import TeachStepEditor from './TeachStepEditor';
+import { controlName, eventWords, proofWords, recordingEnd, stepWords } from './words';
 import type { AgentEvent, AgentState, ApplicationWindow, InstalledApplication, Demonstration, Health, Lens, ModelInfo, Observation, Plan, Session, Skill, TeachAnalysis } from './types';
 
 const stateText: Record<AgentState | 'offline', string> = {
@@ -53,29 +54,21 @@ function timeString(iso: string) {
   return Number.isNaN(date.getTime()) ? 'Unknown time' : new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(date);
 }
 
-function actionLabel(kind: string) {
-  return ({ 'ui.click': 'Select element', 'ui.set_text': 'Enter text', 'keyboard.hotkey': 'Keyboard shortcut', 'wait.condition': 'Wait for change' } as Record<string, string>)[kind] ?? kind;
-}
-
 function TraceCard({ item, index, session, events, focused, onFocus, frameAvailable }: { item: NonNullable<Session['plan']>['actions'][number]; index: number; session: Session; events: AgentEvent[]; focused: boolean; onFocus: (id: string) => void; frameAvailable: boolean }) {
   const verified = index < session.next_action;
-  const currentEvents = session.adaptive ? events.filter(event => event.payload.revision === session.route_revision) : events;
+  // a route that was written again starts its own count
+  const currentEvents = events.filter(event => event.payload.revision === undefined || event.payload.revision === (session.route_revision ?? 0));
   const attempt = currentEvents.some((event) => event.type === 'action.requested' && event.payload.index === index);
   const verifiedEvent = [...currentEvents].reverse().find((event) => event.type === 'verification.completed' && event.payload.index === index);
-  const failed = verifiedEvent?.payload.verified === false;
+  const failed = !verified && (verifiedEvent?.payload.verified === false || (attempt && session.state === 'failed'));
   const active = !verified && !failed && attempt && ['executing', 'verifying'].includes(session.state);
   return (
     <li className={`trace${verified ? ' trace--verified' : ''}${active ? ' trace--active' : ''}${failed ? ' trace--failed' : ''}${focused ? ' trace--focused' : ''}`}>
       <span className="trace-number">{verified ? <Mark name="check" size={15} /> : index + 1}</span>
       <div className="trace-body">
-        <h3>{actionLabel(item.kind)}<span className="trace-flag">{verified ? 'Checked' : failed ? 'Not confirmed' : active ? 'Now' : 'To do'}</span></h3>
-        <dl>
-          <div><dt>Where</dt><dd><code>{item.automation_id || 'The whole window'}</code></dd></div>
-          {item.text !== null && <div><dt>Text</dt><dd>{item.text || 'Empty'}</dd></div>}
-          {item.keys.length > 0 && <div><dt>Keys</dt><dd><code>{item.keys.join(' + ')}</code></dd></div>}
-          <div><dt>Expected</dt><dd><code>{item.expected.automation_id}</code> {item.expected.property.replaceAll('_', ' ')}{item.expected.value === null ? '' : `: ${String(item.expected.value)}`}</dd></div>
-        </dl>
-        {frameAvailable && item.automation_id && <button type="button" className="link-button" aria-pressed={focused} onClick={() => onFocus(item.automation_id!)}><Mark name="eye" size={15} />{focused ? 'Highlighted on snapshot' : 'Locate on snapshot'}</button>}
+        <h3>{stepWords(item)}<span className="trace-flag">{verified ? 'Checked' : failed ? 'Not done' : active ? 'Now' : 'To do'}</span></h3>
+        <p className="trace-proof">{proofWords(item)}</p>
+        {frameAvailable && item.automation_id && <button type="button" className="link-button" aria-pressed={focused} onClick={() => onFocus(item.automation_id!)}><Mark name="eye" size={15} />{focused ? 'Shown on the picture' : 'Show it on the picture'}</button>}
       </div>
     </li>
   );
@@ -103,10 +96,10 @@ function RouteView({ session, events, focusedTarget, onFocus, frameAvailable, co
   return <>
     <h2>{session.plan.objective}</h2>
     <p className="route-why">{session.plan.explanation}</p>
-    <ol className="route-steps" aria-label="Planned actions and expected results">
+    <ol className="route-steps" aria-label="What I will do, step by step">
       {session.plan.actions.map((action, index) => <TraceCard key={`${index}-${action.kind}`} item={action} index={index} session={session} events={events} focused={focusedTarget !== null && focusedTarget === action.automation_id} onFocus={onFocus} frameAvailable={frameAvailable} />)}
     </ol>
-    <p className="route-end">{session.state === 'completed' ? 'Every result has been checked.' : 'It is done only when every expected result has been checked.'}</p>
+    <p className="route-end">{session.state === 'completed' ? 'Every result has been checked.' : 'I check every step before the next one.'}</p>
   </>;
 }
 
@@ -120,22 +113,24 @@ function EventRail({ events, session, frame, busy, capture, focusedTarget }: { e
     width: `${Math.max(0, Math.min(100, (rect[2] - area[0]) / area[2] * 100) - Math.max(0, Math.min(100, (rect[0] - area[0]) / area[2] * 100)))}%`,
     height: `${Math.max(0, Math.min(100, (rect[3] - area[1]) / area[3] * 100) - Math.max(0, Math.min(100, (rect[1] - area[1]) / area[3] * 100)))}%`,
   } : null;
-  const rows = [...events].reverse().slice(0, 9);
+  const rows = events.flatMap((event, index) => {
+    const words = eventWords(event);
+    return words ? [{ event, index, words }] : [];
+  }).reverse().slice(0, 9);
   return <aside className="evidence">
     <section>
       <h2>What I saw</h2>
       {frame ? <>
-        <div className="capture-stage"><img className="capture-image" src={`data:image/png;base64,${frame.image_base64}`} alt={`Authorized capture of ${frame.window_title}`} />{focusedTarget && overlay && <div className="capture-focus" style={overlay} title={`UIA element: ${focusedTarget}`}><span>{focusedTarget}</span></div>}</div>
-        {focusedTarget && !overlay && <p className="note">Windows gave no reliable position for this element.</p>}
+        <div className="capture-stage"><img className="capture-image" src={`data:image/png;base64,${frame.image_base64}`} alt={`Picture of ${frame.window_title}`} />{focusedTarget && overlay && <div className="capture-focus" style={overlay} ><span>{controlName(focusedTarget, candidate?.name)}</span></div>}</div>
+        {focusedTarget && !overlay && <p className="note">Windows does not say where this is.</p>}
         <p className="capture-caption"><span>{frame.window_title || frame.executable}</span><time>{timeString(frame.timestamp)}</time></p>
       </> : <p className="capture-empty">No picture taken. I take one only when you ask.</p>}
       <button className="quiet-button" type="button" onClick={capture} disabled={!session || busy}><Mark name="camera" />{frame ? 'Take another picture' : 'Take one picture'}</button>
     </section>
     <section>
       <h2>What happened</h2>
-      {rows.length ? <ol className="ledger" aria-live="polite">{rows.map((event, index) => <li className={event.payload.verified === false || event.type === 'agent.error' ? 'ledger--error' : undefined} key={`${event.timestamp}-${event.type}-${index}`}>
-        <code>{event.type}</code><time>{timeString(event.timestamp)}</time>
-        <span>{event.payload.action ? String(event.payload.action) : event.payload.verified === true ? 'Result confirmed' : event.payload.verified === false ? 'Expected change not seen' : event.payload.state ? String(event.payload.state).replaceAll('_', ' ') : 'Recorded by the local backend'}</span>
+      {rows.length ? <ol className="ledger" aria-live="polite">{rows.map(({ event, index, words }) => <li className={event.payload.verified === false || event.type === 'action.failed' || event.type === 'session.failed' ? 'ledger--error' : undefined} key={index}>
+        <strong>{words}</strong><time>{timeString(event.timestamp)}</time>
       </li>)}</ol> : <p className="note" aria-live="polite">Nothing yet. Every step I take is written here.</p>}
     </section>
   </aside>;
@@ -145,6 +140,8 @@ function RedButton({ onClick, disabled }: { onClick: () => void; disabled: boole
   return <button type="button" className="kill-switch" onClick={onClick} disabled={disabled} title="Release inputs and stop every session"><span className="kill-cap" aria-hidden="true" />Emergency stop</button>;
 }
 
+type PickerPurpose = 'work' | 'coach' | 'teach' | 'skill';
+
 export default function App() {
   const [draftToken, setDraftToken] = useState('');
   const [token, setToken] = useState('');
@@ -152,6 +149,7 @@ export default function App() {
   const client = useMemo(() => token ? new PikoClient(token, `http://127.0.0.1:${backendPort}`) : null, [token, backendPort]);
   const [connected, setConnected] = useState(false);
   const [starting, setStarting] = useState(isTauri);
+  const [slowStart, setSlowStart] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -161,16 +159,21 @@ export default function App() {
   const [installedApplications, setInstalledApplications] = useState<InstalledApplication[]>([]);
   const [selectedTarget, setSelectedTarget] = useState<ApplicationWindow | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerPurpose, setPickerPurpose] = useState<'work' | 'coach'>('work');
+  const [pickerPurpose, setPickerPurpose] = useState<PickerPurpose>('work');
   const [pickerFetching, setPickerFetching] = useState(false);
   const [pickingWindow, setPickingWindow] = useState(false);
-  const [consent, setConsent] = useState(false);
   const [adaptive, setAdaptive] = useState(false);
-  const [reviewedRoute, setReviewedRoute] = useState<string | null>(null);
+  const [readableRoute, setReadableRoute] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const reviewKey = session?.state === 'waiting_for_user' ? `${session.id}:${session.route_revision ?? 0}` : null;
-  const reviewed = reviewKey !== null && reviewedRoute === reviewKey;
-  const setReviewed = (value: boolean) => setReviewedRoute(value ? reviewKey : null);
+  // A new route must be on the screen for a moment before its button works, so that a
+  // click meant for something else can never approve steps nobody has read.
+  useEffect(() => {
+    if (!reviewKey) return;
+    const timer = window.setTimeout(() => setReadableRoute(reviewKey), 700);
+    return () => window.clearTimeout(timer);
+  }, [reviewKey]);
+  const readable = reviewKey !== null && readableRoute === reviewKey;
   const [sessions, setSessions] = useState<Session[]>([]);
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [frame, setFrame] = useState<Observation | null>(null);
@@ -186,18 +189,19 @@ export default function App() {
   const [chosenReasoning, setChosenReasoning] = useState('');
   const [chosenVision, setChosenVision] = useState('');
   const [skills, setSkills] = useState<Skill[]>([]);
-  const [skillConsent, setSkillConsent] = useState(false);
+  const [pendingSkill, setPendingSkill] = useState<Skill | null>(null);
   const [skillParameterValues, setSkillParameterValues] = useState<Record<string, string>>({});
   const [coachTarget, setCoachTarget] = useState<ApplicationWindow | null>(null);
   const [coachConsent, setCoachConsent] = useState(false);
   const [coachOverlay, setCoachOverlay] = useState(false);
   const [coachState, setCoachState] = useState<Awaited<ReturnType<PikoClient['coachStatus']>> | null>(null);
-  const [teachExecutable, setTeachExecutable] = useState('');
+  const [teachTarget, setTeachTarget] = useState<ApplicationWindow | null>(null);
   const [teachConsent, setTeachConsent] = useState(false);
   const [teachSeconds, setTeachSeconds] = useState(30);
   const [recording, setRecording] = useState(false);
   const previousTeachRecording = useRef(false);
   const setupPrompted = useRef(false);
+  const modelsKnown = useRef('');
   const [demonstration, setDemonstration] = useState<Demonstration | null>(null);
   const [teachAnalysis, setTeachAnalysis] = useState<TeachAnalysis | null>(null);
   const [teachPlanJson, setTeachPlanJson] = useState('');
@@ -227,17 +231,19 @@ export default function App() {
           return;
         }
         const next = new PikoClient(config.token, `http://127.0.0.1:${config.port}`);
-        for (let attemptNo = 0; attemptNo < 35 && !cancelled; attemptNo++) {
+        for (let attemptNo = 0; attemptNo < 270 && !cancelled; attemptNo++) {
           try {
             const status = await next.health();
             if (cancelled) return;
             setHealth(status); setBackendPort(config.port); setToken(config.token); setConnected(true);
             return;
           } catch {
+            // The first start unpacks the engine, and an antivirus reads all of it.
+            if (attemptNo === 18 && !cancelled) setSlowStart(true);
             await new Promise<void>(resolve => window.setTimeout(resolve, 450));
           }
         }
-        if (!cancelled) { setStarting(false); setError('Bundled Piko backend did not become available. Check Ollama and local diagnostics.'); }
+        if (!cancelled) { setStarting(false); setError('Piko’s engine did not start. Close Piko and open it again. If this keeps happening, see whether your antivirus is blocking piko-agent.exe.'); }
       } catch (e) {
         if (!cancelled) { setStarting(false); setError(e instanceof Error ? e.message : String(e)); }
       }
@@ -267,7 +273,7 @@ export default function App() {
         void client.latestTeach().then(result => {
           setDemonstration(result);
           if (result.stopped_reason) {
-            setNotice(`Teach stopped safely: ${result.stopped_reason.replaceAll('_', ' ')}.`);
+            setNotice(recordingEnd(result.stopped_reason));
           }
         }).catch(() => {});
         setTeachConsent(false);
@@ -347,7 +353,7 @@ export default function App() {
   };
 
   const toggleCoachOverlay = () => {
-    if (!isTauri()) { setError('Compact always-on-top overlay requires the installed Piko app.'); return; }
+    if (!isTauri()) { setError('The small window needs the installed Piko app.'); return; }
     void attempt('coach-overlay', async () => {
       await tauriInvoke('set_coach_overlay', { enabled: !coachOverlay });
       setCoachOverlay(!coachOverlay);
@@ -368,7 +374,7 @@ export default function App() {
 
   const closePicker = useCallback(() => setPickerOpen(false), []);
 
-  const openApplicationPicker = (purpose: 'work' | 'coach' = 'work') => {
+  const openApplicationPicker = (purpose: PickerPurpose = 'work') => {
     if (!client || !connected) return;
     setPickerPurpose(purpose);
     setPickerOpen(true);
@@ -380,10 +386,15 @@ export default function App() {
     if (pickerPurpose === 'coach') {
       setCoachTarget(target);
       setCoachConsent(false);
+    } else if (pickerPurpose === 'teach') {
+      setTeachTarget(target);
+      setTeachConsent(false);
+    } else if (pickerPurpose === 'skill') {
+      setPickerOpen(false);
+      if (pendingSkill) openSkillOn(pendingSkill, target);
+      return;
     } else {
       setSelectedTarget(target);
-      setConsent(false);
-      setReviewed(false);
     }
     setPickerOpen(false);
     setNotice(`Window chosen: ${target.display_name}, ${target.title}`);
@@ -446,12 +457,17 @@ export default function App() {
           setupPrompted.current = true;
           setLens('system');
         }
-        setSetupState(previous => {
-          if (previous?.stage !== 'ready' && state.stage === 'ready') {
+        setSetupState(() => {
+          // Ollama may start, or finish a download, long after this window opened.
+          const known = `${state.stage}:${state.ollama_running}`;
+          if (modelsKnown.current !== known && (state.stage === 'ready' || state.ollama_running)) {
+            modelsKnown.current = known;
             void client.models().then(result => {
               if (active) {
                 setModels(result.installed);
                 setModelSelection({ reasoning: result.reasoning, vision: result.vision });
+                setChosenReasoning(old => old || result.reasoning || '');
+                setChosenVision(old => old || result.vision || '');
                 setModelError('');
               }
             }).catch(() => {});
@@ -472,7 +488,7 @@ export default function App() {
     void attempt('setup-local-ai', async () => {
       setSetupState(await client.installLocalAI(setupReasoning,
         setupVision === 'none' ? null : setupVision));
-      setNotice('Local installation started. Piko checks the official signature and downloads only the models selected.');
+      setNotice('The download has started. You can leave this page open and do something else.');
       setSetupConsent(false);
     });
   };
@@ -489,9 +505,14 @@ export default function App() {
 
   const startRoute = (event: FormEvent) => {
     event.preventDefault();
-    if (!client || !consent || !objective.trim() || !target) return;
+    if (!client || !objective.trim() || !target) return;
+    if (!modelSelection.reasoning) {
+      setLens('system');
+      setNotice('I need a local model before I can write a route. Choose one here.');
+      return;
+    }
     void attempt('plan', async () => {
-      setFrame(null); setFocusedTarget(null); setEvents([]); setReviewed(false);
+      setFrame(null); setFocusedTarget(null); setEvents([]);
       const latest = await client.windowCatalog();
       setApplicationWindows(latest);
       const verified = latest.find(w => w.window_handle === target.window_handle &&
@@ -499,14 +520,21 @@ export default function App() {
         w.process_started_at === target.process_started_at &&
         w.executable === target.executable);
       if (!verified) {
-        setSelectedTarget(null); setConsent(false);
+        setSelectedTarget(null);
         throw new Error('The chosen window has changed or was closed. Choose it again.');
       }
       const created = await client.createSession(objective.trim(), verified.executable, verified, adaptive);
       setSession(created);
       await client.grant(created.app_executable, 'limited', created.id);
-      const planned = await client.plan(created.id);
-      setSession(planned); await refresh();
+      try {
+        setSession(await client.plan(created.id));
+      } catch (reason) {
+        const now = await client.session(created.id);
+        setSession(now);
+        // The route page already says why. A second banner would say it twice.
+        if (now.state !== 'failed' && now.state !== 'cancelled') throw reason;
+      }
+      await refresh();
     });
   };
 
@@ -524,15 +552,21 @@ export default function App() {
     void attempt('capture', async () => { setFrame(await client.observe(session.id)); });
   };
 
+  /** Piko is in front when you press its buttons. The chosen window has to come forward. */
+  const bringForward = async (chosen: { window_handle: number; process_id: number }) => {
+    if (isTauri()) await tauriInvoke('focus_selected_window', { windowHandle: chosen.window_handle, processId: chosen.process_id });
+  };
+
   const createDemo = (event: FormEvent) => {
     event.preventDefault();
-    if (!client || !teachConsent) return;
+    if (!client || !teachConsent || !teachTarget) return;
     void attempt('teach-start', async () => {
-      await client.grant(teachExecutable.trim(), 'observe', 'teach');
-      const result = await client.startTeach(teachExecutable.trim(), teachSeconds);
+      await client.grant(teachTarget.executable, 'observe', 'teach');
+      await bringForward(teachTarget);
+      const result = await client.startTeach(teachTarget, teachSeconds);
       previousTeachRecording.current = result.recording;
       setRecording(result.recording); setDemonstration(null); setTeachAnalysis(null);
-      setNotice('Recording scoped observations and permitted structural input events. Typed characters are excluded.');
+      setNotice('I am watching. Come back here when you have finished: I stop as soon as you leave that window.');
     });
   };
 
@@ -558,15 +592,11 @@ export default function App() {
         text: null,
         keys: [],
         timeout_seconds: 5,
-        expected: {
-          automation_id: step.automation_id,
-          property: 'text_equals',
-          value: 'REPLACE_WITH_OBSERVED_OUTCOME',
-        },
+        expected: { automation_id: '@window', property: 'changed', value: null },
       }));
       setTeachPlanJson(JSON.stringify({
-        objective: 'Describe the demonstrated outcome',
-        explanation: 'User-reviewed and corrected procedure from a Teach recording',
+        objective: teachDescription || 'What I was shown',
+        explanation: 'Steps taken from what I was shown',
         actions,
       }, null, 2));
     });
@@ -580,7 +610,7 @@ export default function App() {
       await client.saveTeachDraft(
         demonstration.id, teachSlug, teachDescription, plan, teachCorrectionConfirmed);
       setSkills(await client.skills());
-      setNotice('Corrected procedure saved as a DRAFT. Run it under a separate approval to test.');
+      setNotice('Saved in the Library as a draft. Try it there.');
     });
   };
 
@@ -589,7 +619,7 @@ export default function App() {
     if (!client || !session?.plan) return;
     void attempt('skill', async () => {
       await client.saveSkill(session.id, slug.trim(), skillDescription.trim());
-      setSkills(await client.skills()); setNotice('Draft saved. It has not been generalized or verified as a reusable Skill.');
+      setSkills(await client.skills()); setNotice('Saved in the Library as a draft.');
     });
   };
 
@@ -598,18 +628,18 @@ export default function App() {
     event.target.value = '';
     if (!client || !file) return;
     void attempt('skill-import', async () => {
-      if (file.size > 1_000_000) throw new Error('Archive exceeds the 1 MB import limit.');
+      if (file.size > 1_000_000) throw new Error('This file is larger than 1 MB, so it is not a Skill.');
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('Cannot read Skill archive.'));
+        reader.onerror = () => reject(new Error('I cannot read this file.'));
         reader.readAsDataURL(file);
       });
       const encoded = dataUrl.split(',', 2)[1];
-      if (!encoded) throw new Error('Invalid Skill archive.');
+      if (!encoded) throw new Error('This file is not a Skill.');
       await client.importSkill(encoded);
       setSkills(await client.skills());
-      setNotice('Imported Skill is a draft; external instructions are never executed.');
+      setNotice('Added to the Library as a draft.');
     });
   };
 
@@ -631,49 +661,78 @@ export default function App() {
     void attempt('skill-rollback', async () => {
       const available = await client.skillRevisions(name);
       const last = available.revisions.at(-1);
-      if (!last) throw new Error('No archived revision is available.');
-      if (!window.confirm(`Restore revision ${last} of ${name} as a new draft?`)) return;
+      if (!last) throw new Error('There is no earlier version.');
+      if (!window.confirm(`Go back to version ${last} of ${name}?`)) return;
       await client.rollbackSkill(name, last);
       setSkills(await client.skills());
-      setNotice('Previous draft restored as a new revision. Verification status is unchanged.');
+      setNotice('The earlier version is back.');
     });
   };
 
-  const reviewSavedSkill = (name: string) => {
-    if (!client || !skillConsent) return;
+  const openSkillOn = (item: Skill, chosen: ApplicationWindow) => {
+    if (!client) return;
     void attempt('skill-review', async () => {
-      const inputs = skills.find(item => item.name === name)?.parameters ?? [];
-      const parameters = Object.fromEntries(inputs.map(key =>
-        [key, skillParameterValues[`${name}:${key}`] ?? '']));
-      if (inputs.some(key => !parameters[key])) {
-        throw new Error('Enter every declared Skill parameter before review.');
+      if (chosen.executable !== item.executable) {
+        throw new Error(`“${item.name}” was made for ${item.executable}. Choose one of its windows.`);
       }
-      const prepared = await client.reviewSkill(name, parameters);
+      const parameters = Object.fromEntries((item.parameters ?? []).map(key =>
+        [key, skillParameterValues[`${item.name}:${key}`] ?? '']));
+      const prepared = await client.reviewSkill(item.name, parameters, chosen);
       await refresh();
-      setSession(prepared);
-      setFrame(null);
-      setReviewed(false);
-      setSkillConsent(false);
-      setLens('work');
-      setNotice('Skill loaded for review. Approve the route separately before executing.');
+      setSession(prepared); setFrame(null); setPendingSkill(null); setLens('work');
     });
   };
+
+  /** Use the only open window of the right program, or ask which one. */
+  const reviewSavedSkill = (item: Skill) => {
+    if (!client) return;
+    void client.windowCatalog().then(windows => {
+      setApplicationWindows(windows);
+      const matching = windows.filter(candidate => candidate.executable === item.executable);
+      if (matching.length === 1) { openSkillOn(item, matching[0]); return; }
+      setPendingSkill(item);
+      setNotice(matching.length ? '' : `Open ${item.executable} first, then choose its window.`);
+      openApplicationPicker('skill');
+    }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
+  };
+
+  const approve = () => {
+    if (!client || !session) return;
+    invoke('execute', async () => {
+      if (session.allow_activate && session.target_window_handle && session.target_process_id) {
+        await bringForward({ window_handle: session.target_window_handle, process_id: session.target_process_id });
+      }
+      await client.execute(session.id, session.route_revision ?? 0);
+    });
+  };
+
+  // The chosen window covers this one while Piko works. The taskbar says when to look here.
+  const lastState = useRef<AgentState | null>(null);
+  useEffect(() => {
+    const before = lastState.current;
+    lastState.current = session?.state ?? null;
+    if (isTauri() && session && before && before !== session.state && !['idle', 'cancelled'].includes(before)
+        && ['waiting_for_user', 'completed', 'failed'].includes(session.state) && !document.hasFocus()) {
+      void tauriInvoke('ask_attention').catch(() => {});
+    }
+  }, [session]);
 
   const active = session && ['executing', 'verifying'].includes(session.state);
   const recentSessions = [...sessions].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 5);
-  const adapting = session?.adaptive && session.state === 'planning';
+  const thinking = !!session && ['observing', 'analyzing', 'planning'].includes(session.state);
+  const adapting = thinking && !!session.plan;
   const isBlockedByWork = !!active || !!busy || !!adapting;
   const shownState = connected ? session?.state ?? 'idle' : 'offline';
   const page = LENSES.find(item => item.id === lens) ?? LENSES[0];
   // one Piko at a time: when it stands on the stage, the heading only says how it is
   const onStage = (lens === 'work' && !session?.plan) || lens === 'teach' || lens === 'coach' || (lens === 'skills' && !skills.length);
-  const cancelled = session?.adaptive ? 'Session cancelled. No further step will run.' : 'Rejected. I touched nothing.';
+  const cancelled = session?.verified_total ? 'Cancelled. I will do nothing more.' : 'Rejected. I touched nothing.';
 
   if (!token) return <main className="welcome">
     <div className="welcome-words">
       <img className="wordmark" src={wordmark} alt="Piko" />
       <h1>Hello, I’m Piko.</h1>
-      {starting ? <p role="status">Waking up. This takes a few seconds.</p> : <>
+      {starting ? <p role="status">{slowStart ? 'Still waking up. The first time can take a minute or two.' : 'Waking up. This takes a few seconds.'}</p> : <>
         <p>Piko works in the one window you choose, and asks before it touches anything.</p>
         <form onSubmit={connect}>
           <label htmlFor="control-token">Token printed by <code>piko serve</code></label>
@@ -700,7 +759,7 @@ export default function App() {
     <header className="masthead">
       <img className="wordmark" src={wordmark} alt="Piko" />
       <nav className="lens-tabs" aria-label="Work modes">{LENSES.map(item => <button type="button" key={item.id} aria-current={lens === item.id ? 'page' : undefined} onClick={() => setLens(item.id)}>{item.title}</button>)}</nav>
-      <RedButton onClick={() => client && invoke('emergency', () => client.emergencyStop(), 'Emergency stop requested for all agent sessions.')} disabled={!client || !connected} />
+      <RedButton onClick={() => client && invoke('emergency', () => client.emergencyStop(), 'Everything is stopped.')} disabled={!client || !connected} />
     </header>
 
     <div className="desk">
@@ -711,15 +770,15 @@ export default function App() {
 
       {error && <div className="banner banner--error" role="alert"><span>{error}</span><button type="button" aria-label="Dismiss error" onClick={() => setError('')}><Mark name="close" size={16} /></button></div>}
       {notice && <div className="banner" role="status"><span>{notice}</span><button type="button" aria-label="Dismiss notice" onClick={() => setNotice('')}><Mark name="close" size={16} /></button></div>}
-      {connected && setupState && !setupState.running && setupState.stage !== 'ready' && !modelSelection.reasoning && <div className="banner" role="status"><span>There is no local model yet. Piko can choose one for this computer and install Ollama.</span><button type="button" className="link-button" onClick={() => setLens('system')}>Set up local AI</button></div>}
-      {!connected && <div className="banner banner--error" role="alert"><span>The local runtime does not answer. No new operation can be sent.</span><button type="button" className="link-button" onClick={() => void refresh()}>Try again</button></div>}
+      {connected && setupState && !setupState.running && setupState.stage !== 'ready' && !modelSelection.reasoning && <div className="banner" role="status"><span>I have no local model yet, so I cannot write routes. I can choose one for this computer and install it.</span><button type="button" className="link-button" onClick={() => setLens('system')}>Set up local AI</button></div>}
+      {!connected && <div className="banner banner--error" role="alert"><span>My engine does not answer. I can do nothing until it is back.</span><button type="button" className="link-button" onClick={() => void refresh()}>Try again</button></div>}
 
       {lens === 'work' && <>
         <div className="workspace">
           <section className="intent">
             <form onSubmit={startRoute}>
               <label htmlFor="objective">Goal</label>
-              <textarea id="objective" rows={4} maxLength={500} value={objective} onChange={e => setObjective(e.target.value)} placeholder="For example: enter a name in the demo app, save it and check the result." disabled={isBlockedByWork} required />
+              <textarea id="objective" rows={4} maxLength={500} value={objective} onChange={e => setObjective(e.target.value)} placeholder="For example: write “Buy milk” in Notepad." disabled={isBlockedByWork} required />
               <label htmlFor="choose-application">Window</label>
               <button type="button" id="choose-application" className="target-button" onClick={() => openApplicationPicker('work')} disabled={isBlockedByWork}>
                 <span><strong>{target ? target.display_name : 'Choose a window'}</strong>
@@ -728,14 +787,16 @@ export default function App() {
               </button>
               {!selectedTarget && suggestedExecutables.length === 1 && applicationWindows.filter(w => w.executable === suggestedExecutables[0]).length > 1 &&
                 <p className="note">{applicationWindows.find(w => w.executable === suggestedExecutables[0])?.display_name} has more than one window open. Choose the right one.</p>}
-              {!selectedTarget && suggestedWindow && <p className="note">Suggested from your goal. You can change it before you authorize.</p>}
-              <label className="consent"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} disabled={isBlockedByWork} /><span>I authorize Piko to inspect this selected application in the background and, after I approve the route, activate its exact window to perform actions. Other applications are excluded.</span></label>
-              <label className="consent"><input type="checkbox" checked={adaptive} onChange={e => setAdaptive(e.target.checked)} disabled={isBlockedByWork} /><span>Adaptive mode (experimental): one verified step at a time; each new route requires separate approval.</span></label>
-              <button className={session?.state === 'waiting_for_user' ? 'quiet-button' : 'primary-button'} type="submit" disabled={!consent || !objective.trim() || !target || isBlockedByWork || !connected}>{busy === 'plan' ? 'Writing the route…' : 'Propose a route'}</button>
+              {!selectedTarget && suggestedWindow && <p className="note">I guessed it from your goal. You can change it.</p>}
+              <button className={session?.state === 'waiting_for_user' ? 'quiet-button' : 'primary-button'} type="submit" disabled={!objective.trim() || !target || isBlockedByWork || !connected}>{busy === 'plan' ? 'Writing the route…' : 'Propose a route'}</button>
+              <p className="note">I read only this window, and I touch nothing until you approve.</p>
+              <details><summary>Options</summary>
+                <label className="consent"><input type="checkbox" checked={adaptive} onChange={e => setAdaptive(e.target.checked)} disabled={isBlockedByWork} /><span>One step at a time. I look again after every step and ask you again. Slower, for windows that change a lot.</span></label>
+              </details>
             </form>
             <section className="recent">
               <h2>Recent work</h2>
-              {recentSessions.length ? recentSessions.map(item => <button className="recent-session" aria-pressed={session?.id === item.id} type="button" key={item.id} onClick={() => { setSession(item); setFrame(null); setFocusedTarget(null); setEvents([]); setReviewed(false); }}><strong>{item.objective}</strong><small>{item.app_executable}, {item.state.replaceAll('_', ' ')}</small></button>) : <p className="note">Nothing yet.</p>}
+              {recentSessions.length ? recentSessions.map(item => <button className="recent-session" aria-pressed={session?.id === item.id} type="button" key={item.id} onClick={() => { setSession(item); setFrame(null); setFocusedTarget(null); setEvents([]); }}><strong>{item.objective}</strong><small>{item.app_executable}. {stateText[item.state]}</small></button>) : <p className="note">Nothing yet.</p>}
             </section>
           </section>
 
@@ -743,106 +804,98 @@ export default function App() {
             {session?.plan && <p className="route-count">{session.next_action} of {session.plan.actions.length} checked</p>}
             <RouteView session={session} events={events} focusedTarget={focusedTarget} onFocus={setFocusedTarget} frameAvailable={frame !== null} connected={connected} />
             <div className="route-actions">
-              {session?.adaptive && <p className="note">Adaptive, review {session.route_revision ?? 0} of 8. {session.verified_total ?? 0} steps verified. {adapting ? 'Writing the next step…' : session.route_continues ? 'Another review will follow.' : 'This is the last step.'}</p>}
-              {adapting && <button type="button" className="quiet-button" disabled={!!busy} onClick={() => client && session && invoke('stop', () => client.stop(session.id))}>Cancel replanning</button>}
-              {session?.state === 'waiting_for_user' && <>
-                <label className="consent"><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} /><span>I’ve reviewed the route and authorize these actions.</span></label>
-                <div className="buttons">
-                  <button className="primary-button" type="button" disabled={!reviewed || !!busy || !connected} onClick={() => client && invoke('execute', async () => {
-                    if (isTauri() && session.allow_activate && session.target_window_handle && session.target_process_id) {
-                      await tauriInvoke('focus_selected_window', {
-                        windowHandle: session.target_window_handle, processId: session.target_process_id,
-                      });
-                    }
-                    setReviewed(false);
-                    await client.execute(session.id, session.adaptive ? session.route_revision : undefined);
-                  })}>Approve and run</button>
-                  <button className="quiet-button" type="button" disabled={!!busy || !connected} onClick={() => client && invoke('stop', () => client.stop(session.id), cancelled)}>{session.adaptive ? 'Cancel session' : 'Reject'}</button>
-                </div>
-              </>}
-              {active && <div className="buttons"><button type="button" className="quiet-button" disabled={!!busy} onClick={() => client && invoke('pause', () => client.pause(session.id), 'Pause requested at the next safe action boundary.')}><Mark name="pause" /> Pause after this step</button><button type="button" className="quiet-button" disabled={!!busy} onClick={() => client && invoke('stop', () => client.stop(session.id))}><Mark name="stop" /> Stop</button></div>}
-              {session?.state === 'paused' && <div className="buttons"><button type="button" className="primary-button" disabled={!!busy} onClick={() => client && invoke('resume', () => client.resume(session.id))}><Mark name="play" /> Resume with fresh checks</button><button type="button" className="quiet-button" disabled={!!busy} onClick={() => client && invoke('stop', () => client.stop(session.id))}><Mark name="stop" /> Cancel</button></div>}
-              {session?.state === 'failed' && session.plan && <p className="inline-error">{session.error || 'A required condition failed. No further steps were dispatched.'}</p>}
-              {session && !active && <p className="note">Nothing runs without your review.</p>}
+              {session?.plan && !!session.verified_total && session.state !== 'completed' && <p className="note">{session.verified_total} {session.verified_total === 1 ? 'step' : 'steps'} done and checked so far.</p>}
+              {session?.route_continues && session.state === 'waiting_for_user' && <p className="note">This is the first part. Then I look at the window again and show you the rest.</p>}
+              {thinking && <button type="button" className="quiet-button" onClick={() => client && void client.stop(session.id).then(refresh).catch(() => {})}>Cancel</button>}
+              {session?.state === 'waiting_for_user' && <div className="buttons">
+                <button className="primary-button" type="button" disabled={!readable || !!busy || !connected} onClick={approve}>Approve and run</button>
+                <button className="quiet-button" type="button" disabled={!!busy || !connected} onClick={() => client && invoke('stop', () => client.stop(session.id), cancelled)}>Reject</button>
+              </div>}
+              {active && <div className="buttons"><button type="button" className="quiet-button" disabled={!!busy} onClick={() => client && invoke('pause', () => client.pause(session.id), 'I will pause after this step.')}><Mark name="pause" /> Pause after this step</button><button type="button" className="quiet-button" disabled={!!busy} onClick={() => client && invoke('stop', () => client.stop(session.id))}><Mark name="stop" /> Stop</button></div>}
+              {session?.state === 'paused' && <div className="buttons"><button type="button" className="primary-button" disabled={!!busy} onClick={() => client && invoke('resume', () => client.resume(session.id))}><Mark name="play" /> Go on</button><button type="button" className="quiet-button" disabled={!!busy} onClick={() => client && invoke('stop', () => client.stop(session.id))}><Mark name="stop" /> Cancel</button></div>}
+              {session?.state === 'failed' && session.plan && <p className="inline-error">{session.error || 'Something was not as I expected, so I stopped.'}</p>}
+              {session?.state === 'waiting_for_user' && <p className="note">When you approve, that window comes to the front and I do these steps, nothing else.</p>}
             </div>
           </section>
           <EventRail events={events} session={session} frame={frame} busy={!!busy || !connected} capture={capture} focusedTarget={focusedTarget} />
         </div>
-        {session?.plan && !session.adaptive && <section className="keep">
-          <div><h2>Keep this route as a draft</h2><p className="note">A draft is not a verified Skill. Review it and test it before you rely on it.</p></div>
+        {session?.plan && session.state === 'completed' && !session.adaptive && (session.route_revision ?? 0) <= 1 && !session.route_continues && <section className="keep">
+          <div><h2>Keep this route</h2><p className="note">I put it in the Library, so next time you do not have to explain it.</p></div>
           <form onSubmit={storeDraft}>
-            <input aria-label="Skill name" placeholder="skill-name" pattern="[a-z0-9][a-z0-9-]{0,63}" value={slug} onChange={e => setSlug(e.target.value)} required />
-            <input aria-label="Skill description" placeholder="What does this route do?" value={skillDescription} onChange={e => setSkillDescription(e.target.value)} required />
-            <button type="submit" className="quiet-button" disabled={!!busy || !connected}>Save draft</button>
+            <input aria-label="Name" title="Small letters, numbers and hyphens" placeholder="a-short-name" pattern="[a-z0-9][a-z0-9-]{0,63}" value={slug} onChange={e => setSlug(e.target.value)} required />
+            <input aria-label="Description" placeholder="What does it do?" value={skillDescription} onChange={e => setSkillDescription(e.target.value)} required />
+            <button type="submit" className="quiet-button" disabled={!!busy || !connected}>Keep it</button>
           </form>
         </section>}
       </>}
 
       {lens === 'teach' && <div className="teach">
         <form className="teach-form" onSubmit={createDemo}>
-          <label htmlFor="teach-app">Application in front</label>
-          <input id="teach-app" placeholder="application.exe" value={teachExecutable} onChange={e => { setTeachExecutable(e.target.value); setTeachConsent(false); }} disabled={recording || !!busy} required />
+          <label htmlFor="teach-app">Window</label>
+          <button id="teach-app" type="button" className="target-button" onClick={() => openApplicationPicker('teach')} disabled={recording || !!busy}>
+            <span><strong>{teachTarget?.display_name || 'Choose a window'}</strong>
+              <small>{teachTarget?.title || 'Pick it from the ones that are open'}</small></span>
+            <span className="target-action" aria-hidden="true">{teachTarget ? 'Change' : 'Browse'}</span>
+          </button>
           <span className="label" id="teach-duration">Stop by itself after</span>
           <div className="durations" role="group" aria-labelledby="teach-duration">{[15, 30, 60, 120].map(seconds => <button key={seconds} type="button" aria-pressed={teachSeconds === seconds} onClick={() => setTeachSeconds(seconds)} disabled={recording || !!busy}>{seconds} s</button>)}</div>
-          <label className="consent"><input type="checkbox" checked={teachConsent} onChange={e => setTeachConsent(e.target.checked)} disabled={recording || !!busy} /><span>I authorize time-limited recording of this foreground application.</span></label>
-          {recording ? <button className="primary-button" type="button" disabled={!!busy} onClick={stopDemo}><Mark name="stop" /> Stop watching</button> : <button className="primary-button" type="submit" disabled={!teachConsent || !teachExecutable.trim() || isBlockedByWork || !connected}><Mark name="eye" /> Watch me</button>}
+          <label className="consent"><input type="checkbox" checked={teachConsent} onChange={e => setTeachConsent(e.target.checked)} disabled={recording || !!busy} /><span>You may record this window for that time. The pictures stay on this computer.</span></label>
+          {recording ? <button className="primary-button" type="button" disabled={!!busy} onClick={stopDemo}><Mark name="stop" /> Stop watching</button> : <button className="primary-button" type="submit" disabled={!teachConsent || !teachTarget || isBlockedByWork || !connected}><Mark name="eye" /> Watch me</button>}
         </form>
         <div className="teach-stage">
           <PikoStage state={connected ? recording ? 'observing' : 'idle' : 'offline'} />
-          <p className={`recording${recording ? ' recording--on' : ''}`} role="status">{recording ? 'Recording the authorized window' : 'Not recording'}</p>
-          <p className="note">What this version records: foreground screenshots, UIA observations and permitted click, scroll and special-key events on Windows. Raw typed characters are excluded. Inferred steps are tentative until reviewed and tested.</p>
+          <p className={`recording${recording ? ' recording--on' : ''}`} role="status">{recording ? 'I am recording that window' : 'Not recording'}</p>
+          <p className="note">I keep pictures of the window and where you click. I never keep what you type, so you add the texts yourself afterwards.</p>
         </div>
         {demonstration && <section className="teach-result">
-          <h2>Last recording: {demonstration.frames} observations</h2>
-          <p className="note">{demonstration.limitations.join('. ')}</p>
-          {demonstration.stopped_reason && <p className="note">Recording ended for safety: {demonstration.stopped_reason.replaceAll('_', ' ')}.</p>}
+          <h2>Last recording: {demonstration.frames} {demonstration.frames === 1 ? 'picture' : 'pictures'}</h2>
+          {demonstration.stopped_reason && <p className="note">{recordingEnd(demonstration.stopped_reason)}</p>}
           <div className="buttons">
-            <button type="button" className="quiet-button" disabled={!!busy || recording} onClick={analyzeDemonstration}>Analyze evidence</button>
-            <button type="button" className="quiet-button" disabled={!!busy || recording} onClick={() => client && invoke('delete-demo', async () => { await client.deleteTeach(demonstration.id); setDemonstration(null); setTeachAnalysis(null); }, 'Local demonstration deleted.')}><Mark name="trash" /> Delete</button>
+            <button type="button" className="quiet-button" disabled={!!busy || recording} onClick={analyzeDemonstration}>Turn it into steps</button>
+            <button type="button" className="quiet-button" disabled={!!busy || recording} onClick={() => client && invoke('delete-demo', async () => { await client.deleteTeach(demonstration.id); setDemonstration(null); setTeachAnalysis(null); }, 'The recording is deleted.')}><Mark name="trash" /> Delete</button>
           </div>
         </section>}
-        {teachAnalysis && <section className="teach-correction" aria-label="Teach correction editor">
-          <h2>{teachAnalysis.input_events} permitted events, {teachAnalysis.steps.length} candidate steps</h2>
-          <p className="note">{teachAnalysis.uncertainties.join('. ')}. Unresolved steps must be supplied manually; this is not autonomous learning yet.</p>
+        {teachAnalysis && <section className="teach-correction" aria-label="Correct the steps">
+          <h2>Is this what you did?</h2>
+          <p className="note">I found {teachAnalysis.steps.length} {teachAnalysis.steps.length === 1 ? 'click' : 'clicks'} and recognized {teachAnalysis.steps.filter(step => step.automation_id).length}. Add what is missing and take out what is wrong.</p>
           <form onSubmit={saveCorrectedDemonstration}>
-            <label htmlFor="teach-draft-slug">Draft name</label>
+            <label htmlFor="teach-draft-slug">Name, in small letters and hyphens</label>
             <input id="teach-draft-slug" pattern="[a-z0-9][a-z0-9-]{0,63}" value={teachSlug} onChange={e => setTeachSlug(e.target.value)} required />
             <label htmlFor="teach-draft-desc">Description</label>
             <input id="teach-draft-desc" value={teachDescription} onChange={e => setTeachDescription(e.target.value)} required />
             <TeachStepEditor value={teachPlanJson}
               targets={teachAnalysis.observed_targets ?? []}
               onChange={value => { setTeachPlanJson(value); setTeachCorrectionConfirmed(false); }} />
-            <details><summary>Edit the procedure as JSON</summary>
-              <label htmlFor="teach-corrected-plan">Strict JSON. Edited steps still require observable UIA targets</label>
+            <details><summary>Edit as JSON</summary>
+              <label htmlFor="teach-corrected-plan">For those who know what they are doing</label>
               <textarea id="teach-corrected-plan" className="code-input" rows={10} value={teachPlanJson}
                 onChange={e => { setTeachPlanJson(e.target.value); setTeachCorrectionConfirmed(false); }} />
             </details>
             <label className="consent"><input type="checkbox"
               checked={teachCorrectionConfirmed} onChange={e => setTeachCorrectionConfirmed(e.target.checked)} />
-              <span>I reviewed and corrected every selector, parameter and expected outcome. This remains an unverified draft.</span>
+              <span>I have read every step and it is right.</span>
             </label>
-            <button type="submit" className="primary-button" disabled={!!busy || !connected || teachAnalysis.input_events < 1 || !teachCorrectionConfirmed}>Save reviewed draft</button>
+            <button type="submit" className="primary-button" disabled={!!busy || !connected || teachAnalysis.input_events < 1 || !teachCorrectionConfirmed}>Keep it in the Library</button>
           </form>
         </section>}
       </div>}
 
       {lens === 'skills' && <section className="library">
         <div className="library-tools">
-          <label className="file-button quiet-button" htmlFor="skill-import-zip">Import a Skill (.zip)<input id="skill-import-zip" type="file" accept=".zip" disabled={!!busy || !connected} onChange={importSkillArchive} /></label>
+          <label className="file-button quiet-button" htmlFor="skill-import-zip">Add from a file<input id="skill-import-zip" type="file" accept=".zip" disabled={!!busy || !connected} onChange={importSkillArchive} /></label>
           <button type="button" className="quiet-button" onClick={() => client && invoke('skills', async () => { setSkills(await client.skills()); })} disabled={!!busy || !connected}><Mark name="refresh" /> Reload</button>
         </div>
         {skills.length ? <>
-          <label className="consent"><input type="checkbox" checked={skillConsent} disabled={!!busy || !connected} onChange={e => setSkillConsent(e.target.checked)} /><span>I authorize Piko to inspect the foreground application before reviewing a saved Skill. Execution requires a second approval.</span></label>
           <ul className="skills">{skills.map(item => <li key={item.name}>
-            <div><h2>{item.name}</h2><p>{item.description}</p><p className="note">{item.status}, version {item.version}. {item.executable}, {item.actions} actions.</p></div>
-            {!!item.parameters?.length && <div className="skill-params" role="group" aria-label="Skill input parameters">{item.parameters.map(parameter => <label key={parameter} htmlFor={`skill-param-${item.name}-${parameter}`}><code>{parameter}</code><input id={`skill-param-${item.name}-${parameter}`} type="text" autoComplete="off" maxLength={1000} value={skillParameterValues[`${item.name}:${parameter}`] ?? ''} onChange={e => setSkillParameterValues(previous => ({ ...previous, [`${item.name}:${parameter}`]: e.target.value }))} disabled={!!busy || !connected} /></label>)}</div>}
+            <div><h2>{item.name}</h2><p>{item.description}</p><p className="note">{item.executable}, {item.actions} {item.actions === 1 ? 'step' : 'steps'}. {item.status === 'draft' ? 'Draft' : 'Verified'}, version {item.version}.</p></div>
+            {!!item.parameters?.length && <div className="skill-params" role="group" aria-label="What to fill in">{item.parameters.map(parameter => <label key={parameter} htmlFor={`skill-param-${item.name}-${parameter}`}><code>{parameter}</code><input id={`skill-param-${item.name}-${parameter}`} type="text" autoComplete="off" maxLength={1000} value={skillParameterValues[`${item.name}:${parameter}`] ?? ''} onChange={e => setSkillParameterValues(previous => ({ ...previous, [`${item.name}:${parameter}`]: e.target.value }))} disabled={!!busy || !connected} /></label>)}</div>}
             <div className="buttons">
-              <button type="button" className="quiet-button" disabled={!skillConsent || !!busy || !connected || (item.parameters ?? []).some(parameter => !(skillParameterValues[`${item.name}:${parameter}`] ?? ''))} onClick={() => reviewSavedSkill(item.name)}>Review procedure</button>
-              <button type="button" className="link-button" disabled={!!busy || !connected} onClick={() => exportSkillArchive(item.name)}>Export ZIP</button>
-              <button type="button" className="link-button" disabled={!!busy || !connected || item.status !== 'draft'} onClick={() => rollbackSkillDraft(item.name)}>Roll back draft</button>
+              <button type="button" className="quiet-button" disabled={!!busy || !connected || (item.parameters ?? []).some(parameter => !(skillParameterValues[`${item.name}:${parameter}`] ?? ''))} onClick={() => reviewSavedSkill(item)}>Use it</button>
+              <button type="button" className="link-button" disabled={!!busy || !connected} onClick={() => exportSkillArchive(item.name)}>Save as a file</button>
+              <button type="button" className="link-button" disabled={!!busy || !connected || item.status !== 'draft'} onClick={() => rollbackSkillDraft(item.name)}>Earlier version</button>
               <button type="button" className="link-button" disabled={!!busy || !connected} onClick={() => client && invoke('skill-history', async () => {
                 const history = await client.skillHistory(item.name);
-                setNotice(`${item.name}: ${history.length} executions recorded, ${history.filter(x => x.completed).length} completed. No automatic certification.`);
+                setNotice(`${item.name}: used ${history.length} times, ${history.filter(x => x.completed).length} to the end.`);
               })}>History</button>
             </div>
           </li>)}</ul>
@@ -865,9 +918,8 @@ export default function App() {
           </button>
           <label className="consent"><input type="checkbox" checked={coachConsent}
             onChange={e => setCoachConsent(e.target.checked)} disabled={!!coachState?.active} />
-            <span>I authorize Piko to capture frames of this exact game window for up to 30 minutes,
-              process them exclusively with local Ollama, and stop immediately on request.
-              No clicks or keystrokes will be sent.</span></label>
+            <span>You may look at this window for up to 30 minutes. The pictures are read on this
+              computer and not kept. I press nothing.</span></label>
           <div className="buttons">
             {coachState?.active ? <>
               <button className="primary-button" type="button" onClick={endCoaching}><Mark name="stop" /> Stop local capture</button>
@@ -898,7 +950,7 @@ export default function App() {
             </dl>
             <p className="note">{setupState.hardware.note}</p>
             <label htmlFor="setup-reasoning">Recommended reasoning model</label>
-            <select id="setup-reasoning" value={setupReasoning} onChange={e => { setSetupReasoning(e.target.value); setSetupConsent(false); }} disabled={setupState.running}><option value="qwen2.5:1.5b">Qwen 2.5, 1.5B (light)</option><option value="qwen3:4b">Qwen 3, 4B (balanced)</option><option value="qwen3:8b">Qwen 3, 8B (powerful)</option></select>
+            <select id="setup-reasoning" value={setupReasoning} onChange={e => { setSetupReasoning(e.target.value); setSetupConsent(false); }} disabled={setupState.running}><option value="qwen3:4b-instruct">Qwen 3, 4B (2.5 GB)</option><option value="qwen2.5:1.5b">Qwen 2.5, 1.5B (1 GB, for small computers, less reliable)</option><option value="qwen3:8b">Qwen 3, 8B (5.2 GB, needs a strong graphics card)</option><option value="qwen3:4b">Qwen 3, 4B thinking (2.5 GB, slower)</option></select>
             <label htmlFor="setup-vision">Local vision model</label>
             <select id="setup-vision" value={setupVision} onChange={e => { setSetupVision(e.target.value); setSetupConsent(false); }} disabled={setupState.running}><option value="none">None (text and UIA only)</option><option value="qwen3-vl:2b-instruct">Qwen 3 VL, 2B (screen analysis)</option></select>
             <label className="consent"><input type="checkbox" checked={setupConsent} onChange={e => setSetupConsent(e.target.checked)} disabled={setupState.running} /><span>Install the official signed Ollama runtime if missing, and download the selected models from the Ollama registry. This requires internet access, disk space and may use several GB.</span></label>
@@ -954,8 +1006,8 @@ export default function App() {
 
     {pickingWindow && <div className="picker-active" role="status"><div><strong>Click the window you want.</strong><small>You have 12 seconds. Piko does not record what you type.</small></div><button type="button" className="quiet-button" onClick={cancelWindowPicking}>Cancel</button></div>}
     {pickerOpen && <ApplicationPicker windows={applicationWindows} installed={installedApplications}
-      chosen={pickerPurpose === 'coach' ? coachTarget : selectedTarget}
-      goal={pickerPurpose === 'work' ? objective : ''} fetching={pickerFetching} busy={!!busy}
+      chosen={pickerPurpose === 'coach' ? coachTarget : pickerPurpose === 'teach' ? teachTarget : pickerPurpose === 'skill' ? null : selectedTarget}
+      goal={pickerPurpose === 'work' ? objective : ''} only={pickerPurpose === 'skill' ? pendingSkill?.executable : undefined} fetching={pickerFetching} busy={!!busy}
       onSelect={chooseApplicationWindow} onRefresh={() => void refreshApplicationWindows()}
       onPick={startWindowPicking} onLaunch={launchApplication} onClose={closePicker} />}
 

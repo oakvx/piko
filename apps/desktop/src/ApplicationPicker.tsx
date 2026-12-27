@@ -40,6 +40,8 @@ type Props = {
   installed: InstalledApplication[];
   chosen: ApplicationWindow | null;
   goal: string;
+  /** Show only the windows of this program. */
+  only?: string;
   fetching: boolean;
   busy: boolean;
   onSelect: (window: ApplicationWindow) => void;
@@ -50,9 +52,10 @@ type Props = {
 };
 
 export default function ApplicationPicker({
-  windows, installed, chosen, goal, fetching, busy,
+  windows: everyWindow, installed, chosen, goal, only, fetching, busy,
   onSelect, onRefresh, onPick, onLaunch, onClose,
 }: Props) {
+  const windows = useMemo(() => only ? everyWindow.filter(item => item.executable === only) : everyWindow, [everyWindow, only]);
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'open' | 'installed'>('open');
   const [expanded, setExpanded] = useState<string | null>(null);

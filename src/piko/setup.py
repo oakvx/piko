@@ -9,17 +9,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 import httpx
 
 from piko.ollama import OllamaProvider, check_service
+
+logger = logging.getLogger(__name__)
 
 
 def _valid_model_tag(value) -> bool:
@@ -61,7 +65,10 @@ def save_model_selection(root: Path, reasoning: str, vision: str | None) -> None
         temporary.unlink(missing_ok=True)
 
 
+# The "instruct" build answers at once. The plain qwen3:4b was trained to think aloud
+# first and loses its way when it may not; it stays here for those who already have it.
 MODELS = {
+    "qwen3:4b-instruct": ("reasoning", 2.5),
     "qwen2.5:1.5b": ("reasoning", 1.0),
     "qwen3:4b": ("reasoning", 2.5),
     "qwen3:8b": ("reasoning", 5.2),
@@ -114,7 +121,7 @@ def hardware_profile() -> dict:
         reasoning = "qwen3:8b"
         vision = "qwen3-vl:2b-instruct"
     else:
-        reasoning = "qwen3:4b"
+        reasoning = "qwen3:4b-instruct"
         vision = "qwen3-vl:2b-instruct" if ram_gb >= 12 and free_gb >= 10 else None
     return {
         "ram_gb": ram_gb, "cpu_cores": cpu, "gpu_vram_gb": gpu_vram_gb,
@@ -206,9 +213,44 @@ class SetupCoordinator:
         self._hardware = hardware_profile()
         self.state = {"stage": "idle", "progress": 0, "error": None,
                       "reasoning": None, "vision": None}
+        self._starting = asyncio.Lock()
+        self._running: bool | None = None
+        self._checked_at = 0.0
+
+    async def refresh(self) -> None:
+        """Know whether Ollama answers, without asking at every look at the screen."""
+        if time.monotonic() - self._checked_at < 8 and self._running is not None:
+            return
+        self._checked_at = time.monotonic()
+        self._running = await check_service()
+
+    async def wake(self) -> bool:
+        """Start an Ollama that is installed but not running, and use a model it already has.
+
+        Ollama does not always start with Windows. Without this, Piko works on the day
+        of the set-up and stops working after the first restart of the computer.
+        """
+        try:
+            if not await check_service():
+                if find_ollama_binary() is None:
+                    return False
+                await self._ensure_service()
+            self._running, self._checked_at = True, time.monotonic()
+            if not self.provider.reasoning_model:
+                installed = {item["name"] for item in await self.provider.models()}
+                preferred = [self._hardware["reasoning_model"],
+                             *(name for name, (role, _) in MODELS.items() if role == "reasoning")]
+                found = next((name for name in preferred if name in installed), None)
+                if found:
+                    self.provider.reasoning_model = found
+                    self.on_models_selected(self.provider.vision_model)
+            return True
+        except Exception as exc:
+            logger.warning("Ollama did not start: %s", type(exc).__name__)
+            return False
 
     def status(self) -> dict:
-        return {**self.state, "running": bool(self._task and not self._task.done()),
+        return {**self.state, "ollama_running": self._running, "running": bool(self._task and not self._task.done()),
                 "hardware": self._hardware,
                 "ollama_installed": find_ollama_binary() is not None}
 
@@ -230,6 +272,10 @@ class SetupCoordinator:
         self._task = asyncio.create_task(self._configure(reasoning, vision))
 
     async def _ensure_service(self) -> None:
+        async with self._starting:
+            await self._start_service()
+
+    async def _start_service(self) -> None:
         if await check_service():
             return
         binary = find_ollama_binary()

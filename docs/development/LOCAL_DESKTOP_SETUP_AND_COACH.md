@@ -34,9 +34,9 @@ needed to obtain packages; inference after installation uses
    for elevated/protected windows; Piko fails closed rather than controlling
    another application.
 
-**Background UIA is always available when Windows permits it.** On supported
-Windows/Pillow versions Piko additionally attempts HWND-specific background
-pixel capture via Pillow ImageGrab, with process-lifetime verification both
+**Background UIA is always available when Windows permits it.** Piko
+additionally attempts HWND-specific background pixel capture through the
+Windows `PrintWindow` call, with process-lifetime verification both
 before and after capture. Some GPU-accelerated, protected, minimized or
 exclusive-fullscreen windows provide blank pixels: in this case Piko safely
 falls back to its semantic UIA tree without capturing the unrelated
@@ -54,7 +54,7 @@ First run directs unconfigured Windows installations to System, "Set up local AI
 - Piko reads coarse local RAM, CPU cores, free disk and NVIDIA VRAM (when
   `nvidia-smi` is available). This is a conservative recommendation, not a
   benchmark or a guarantee of speed.
-- It proposes Qwen 2.5 1.5B for constrained hardware, Qwen 3 4B for general
+- It proposes Qwen 2.5 1.5B for constrained hardware, Qwen 3 4B Instruct for general
   desktops, Qwen 3 8B for more capable NVIDIA GPUs, and optionally Qwen 3 VL
   2B for image analysis.
 - The user reviews model choices and explicitly authorizes the external

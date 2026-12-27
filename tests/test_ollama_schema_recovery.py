@@ -8,13 +8,16 @@ from __future__ import annotations
 import json
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from piko.contracts import Observation, UIElement
-from piko.ollama import GeneratedPlan, GeneratedWirePlan, InferenceError, OllamaProvider
+from piko.ollama import CONTEXT_TOKENS, InferenceError, OllamaProvider
 
 
 class FakeResponse:
+    status_code = 200
+
     def __init__(self, content: str):
         self.content = content
 
@@ -43,41 +46,132 @@ def example_observation() -> Observation:
     return Observation(
         executable="demo.exe", process_id=1, window_title="Controlled",
         elements=[
+            UIElement(automation_id="NameInput", control_type="Edit", name="Name", value=""),
             UIElement(automation_id="SaveButton", control_type="Button", name="Save"),
             UIElement(automation_id="StatusLabel", control_type="Text", value="Waiting"),
         ],
     )
 
 
-@pytest.mark.asyncio
-async def test_invalid_click_schema_retries_then_accepts_only_validated_plan():
-    # The original real 1.5b model omitted automation_id and added text to
-    # an action that cannot contain it. The first output MUST NOT execute.
-    invalid = json.dumps({
-        "objective": "Save", "explanation": "Click",
-        "actions": [{"kind": "ui.click", "text": "Click Save",
-                     "expected": {"automation_id": "StatusLabel",
-                                  "property": "text_equals", "value": "Done"}}],
-    })
-    valid = json.dumps({
-        "objective": "Save", "explanation": "Click the observed button",
-        "actions": [{"kind": "ui.click", "automation_id": "SaveButton",
-                     "expected": {"automation_id": "StatusLabel",
-                                  "property": "text_equals", "value": "Done"}}],
-    })
-    provider = OllamaProvider("local-text")
-    fake = FakeClient([invalid, valid])
+def answer(*steps: dict, finished: bool = True, summary: str = "Press Save.") -> str:
+    return json.dumps({"summary": summary, "steps": list(steps), "finished": finished})
+
+
+SAVE = {"do": "click", "on": "Save"}
+
+
+def provider_with(*replies: str) -> tuple[OllamaProvider, FakeClient]:
+    provider, fake = OllamaProvider("qwen3:4b"), FakeClient(list(replies))
     provider.client = fake
+    return provider, fake
+
+
+@pytest.mark.asyncio
+async def test_broken_answer_is_refused_then_asked_once_more():
+    provider, fake = provider_with('{"summary":', answer(SAVE))
+    plan = await provider.plan("Click Save", example_observation())
+    assert [a.automation_id for a in plan.actions] == ["SaveButton"]
+    assert len(fake.payloads) == 2
+    assert "refused" in fake.payloads[1]["messages"][-1]["content"]
+    assert provider.last_latency_ms is not None and provider.last_latency_ms >= 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [
+    {"do": "click", "on": "Delete all"}, {"do": "click"}, {"do": "click", "on": "StatusLabel"},
+    {"do": "type", "on": "Save", "text": "x"}, {"do": "type", "on": "Name"},
+    {"do": "press", "key": "alt+f4"}, {"do": "run", "on": "Name"}, {"on": "Save"},
+])
+async def test_answer_outside_the_offered_choices_never_becomes_a_route(bad):
+    provider, fake = provider_with(answer(SAVE, bad), answer(SAVE, bad))
+    with pytest.raises(InferenceError, match="Nothing was done"):
+        await provider.plan("Click Save", example_observation())
+    assert len(fake.payloads) == 2
+
+
+@pytest.mark.asyncio
+async def test_refused_answers_do_not_leak_what_the_model_wrote():
+    sensitive = "PRIVATE_SCREEN_TEXT"
+    bad = answer({"do": "click", "on": "Nowhere", "text": sensitive}, summary=sensitive)
+    provider, fake = provider_with(bad, bad)
+    with pytest.raises(InferenceError) as error:
+        await provider.plan("Click Save", example_observation())
+    assert sensitive not in str(error.value)
+    assert sensitive not in fake.payloads[1]["messages"][-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_question_offers_only_real_controls_and_enough_room():
+    provider, fake = provider_with(answer(SAVE))
+    await provider.plan("Click Save", example_observation())
+    payload = fake.payloads[0]
+    click, typing, press = payload["format"]["properties"]["steps"]["items"]["anyOf"]
+    assert click["properties"]["on"]["enum"] == ["Name", "Save"]
+    assert typing["properties"]["on"]["enum"] == ["Name"]
+    assert "enter" in press["properties"]["key"]["enum"]
+    # Ollama silently cuts a long question at its own default size.
+    assert payload["options"]["num_ctx"] == CONTEXT_TOKENS
+    assert payload["think"] is False and payload["stream"] is False
+    assert payload["options"]["temperature"] == 0
+
+
+@pytest.mark.asyncio
+async def test_password_fields_are_never_shown_to_the_model():
+    observation = example_observation()
+    observation.elements.append(UIElement(
+        automation_id="PrivateControl", name="Your password", control_type="Edit", is_password=True))
+    provider, fake = provider_with("{}", answer(SAVE))
+    await provider.plan("Click Save", observation)
+    sent = json.dumps(fake.payloads)
+    assert "PrivateControl" not in sent and "Your password" not in sent
+
+
+@pytest.mark.asyncio
+async def test_every_step_waits_for_a_change_that_piko_chose():
+    provider, _ = provider_with(answer({"do": "type", "on": "Name", "text": "Ada"}, SAVE))
+    plan = await provider.plan("Write Ada and save", example_observation())
+    typing, click = plan.actions
+    assert (typing.expected.automation_id, typing.expected.property, typing.expected.value) == (
+        "NameInput", "text_contains", "Ada")
+    assert (click.expected.automation_id, click.expected.property) == ("@window", "changed")
+    assert not plan.continues
+
+
+@pytest.mark.asyncio
+async def test_no_way_and_nothing_readable_are_said_plainly():
+    provider, _ = provider_with(answer())
+    with pytest.raises(InferenceError, match="I see no way"):
+        await provider.plan("Order a pizza", example_observation())
+    provider, fake = provider_with()
+    with pytest.raises(InferenceError, match="does not describe its buttons"):
+        await provider.plan("Click Save", example_observation().model_copy(update={"elements": []}))
+    assert fake.payloads == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure, words", [
+    (httpx.ConnectError("x"), "Ollama is not running"),
+    (httpx.ReadTimeout("x"), "took too long"),
+])
+async def test_ollama_problems_say_what_to_do(failure, words):
+    class Broken(FakeClient):
+        async def post(self, path, json):
+            raise failure
+    provider = OllamaProvider("qwen3:4b")
+    provider.client = Broken([])
+    with pytest.raises(InferenceError, match=words):
+        await provider.plan("Click Save", example_observation())
+
+
+@pytest.mark.asyncio
+async def test_missing_model_is_named():
+    provider, fake = provider_with("")
+    FakeResponse.status_code = 404
     try:
-        plan = await provider.plan("Click Save and verify Done", example_observation())
-        assert len(plan.actions) == 1
-        assert plan.actions[0].automation_id == "SaveButton"
-        assert len(fake.payloads) == 2
-        assert "schema validation" in fake.payloads[1]["messages"][-1]["content"]
-        assert fake.payloads[0]["options"]["num_predict"] == 2048
-        assert provider.last_latency_ms is not None and provider.last_latency_ms >= 0
+        with pytest.raises(InferenceError, match="qwen3:4b is not installed"):
+            await provider.plan("Click Save", example_observation())
     finally:
-        await provider.close()
+        FakeResponse.status_code = 200
 
 
 @pytest.mark.asyncio
@@ -96,227 +190,6 @@ async def test_vision_summary_is_bounded_and_repaired_with_one_retry():
         assert len(fake.payloads) == 2
         assert fake.payloads[0]["options"]["num_predict"] == 256
         assert "at most 25 words" in fake.payloads[0]["messages"][0]["content"]
-    finally:
-        await provider.close()
-
-
-@pytest.mark.asyncio
-async def test_three_invalid_model_outputs_fail_closed_without_leaking_raw_text():
-    sensitive = "PRIVATE_SCREEN_TEXT"
-    invalid = json.dumps({
-        "objective": "Do task", "explanation": sensitive,
-        "actions": [{"kind": "ui.click", "text": sensitive, "expected": {
-            "automation_id": "StatusLabel", "property": "exists"}}],
-    })
-    provider = OllamaProvider("local-text")
-    fake = FakeClient([invalid, invalid, invalid])
-    provider.client = fake
-    try:
-        with pytest.raises(InferenceError) as error:
-            await provider.plan("Click Save", example_observation())
-        assert sensitive not in str(error.value)
-        assert "schema validation" in str(error.value)
-        assert len(fake.payloads) == 3
-    finally:
-        await provider.close()
-
-
-def test_flat_generation_hint_avoids_discriminated_union_without_bypassing_validation():
-    # Small real Qwen models sometimes leave out the oneOf discriminator
-    # when Ollama tries to synthesize a discriminated union directly.
-    wire = GeneratedWirePlan.model_json_schema()
-    actions = wire["properties"]["actions"]["items"]
-    assert "oneOf" not in actions
-    assert "discriminator" not in actions
-    flat = wire["$defs"]["GeneratedWireAction"]
-    assert {"kind", "expected"} <= set(flat["required"])
-    assert "ui.click" in flat["properties"]["kind"]["enum"]
-    # The authoritative executable schema remains discriminated and strict.
-    strict = GeneratedPlan.model_json_schema()
-    assert strict["properties"]["actions"]["items"]["discriminator"]["propertyName"] == "kind"
-
-
-@pytest.mark.asyncio
-async def test_flat_wire_hint_still_rejects_missing_kind_and_selectors():
-    # This mirrors the safe structural failure categories seen in real CI,
-    # without persisting any model output or private UI observations.
-    payload = json.dumps({
-        "objective": "Click Save", "explanation": "One action",
-        "actions": [{"expected": {
-            "automation_id": "StatusLabel", "property": "text_equals", "value": "Done",
-        }}],
-    })
-    provider = OllamaProvider("qwen2.5:3b")
-    fake = FakeClient([payload, payload, payload])
-    provider.client = fake
-    try:
-        with pytest.raises(InferenceError, match="union_tag_not_found"):
-            await provider.plan("Click Save", example_observation())
-        assert len(fake.payloads) == 3
-        assert fake.payloads[0]["format"] == GeneratedPlan.model_json_schema()
-        assert fake.payloads[1]["format"] == GeneratedPlan.model_json_schema()
-        assert fake.payloads[2]["format"] == GeneratedWirePlan.model_json_schema()
-        assert "discriminator" not in fake.payloads[2]["format"]["properties"]["actions"]["items"]
-    finally:
-        await provider.close()
-
-
-@pytest.mark.asyncio
-async def test_flat_wire_hint_does_not_authorize_extraneous_click_fields():
-    invalid = json.dumps({
-        "objective": "Click Save", "explanation": "One action",
-        "actions": [{"kind": "ui.click", "automation_id": "SaveButton",
-                     "text": "surreptitious input", "expected": {
-                         "automation_id": "StatusLabel",
-                         "property": "text_equals", "value": "Done",
-                     }}],
-    })
-    provider = OllamaProvider("qwen2.5:3b")
-    fake = FakeClient([invalid, invalid, invalid])
-    provider.client = fake
-    try:
-        with pytest.raises(InferenceError, match="schema validation"):
-            await provider.plan("Click Save", example_observation())
-        assert len(fake.payloads) == 3
-    finally:
-        await provider.close()
-
-
-def test_model_facing_schema_requires_ui_selector_and_forbids_click_text():
-    schema = GeneratedPlan.model_json_schema()
-    variants = schema["properties"]["actions"]["items"]
-    assert variants["discriminator"]["propertyName"] == "kind"
-    assert len(variants["oneOf"]) == 4
-    click = schema["$defs"]["GeneratedClick"]
-    typing = schema["$defs"]["GeneratedSetText"]
-    assert {"kind", "automation_id", "expected"} <= set(click["required"])
-    assert "text" not in click["properties"]
-    assert "keys" not in click["properties"]
-    assert {"kind", "automation_id", "text", "expected"} <= set(typing["required"])
-    assert "keys" not in typing["properties"]
-    assert "text" not in schema["$defs"]["GeneratedWait"]["properties"]
-    assert "text" not in schema["$defs"]["GeneratedHotkey"]["properties"]
-
-
-@pytest.mark.asyncio
-async def test_plan_rejects_hallucinated_expectation_target():
-    payload = json.dumps({
-        "objective": "Save", "explanation": "Click observed button",
-        "actions": [{
-            "kind": "ui.click", "automation_id": "SaveButton",
-            "expected": {
-                "automation_id": "InventedLabel", "property": "text_equals", "value": "Done",
-            },
-        }],
-    })
-    provider = OllamaProvider("local-text")
-    fake = FakeClient([payload, payload])
-    provider.client = fake
-    try:
-        with pytest.raises(InferenceError, match="verification selector"):
-            await provider.plan("Click Save", example_observation())
-    finally:
-        await provider.close()
-
-
-@pytest.mark.asyncio
-async def test_unobserved_verification_target_replans_once_from_real_ids():
-    invalid = json.dumps({
-        "objective": "Save", "explanation": "Click the observed button",
-        "actions": [{"kind": "ui.click", "automation_id": "SaveButton",
-                     "expected": {"automation_id": "InventedLabel",
-                                  "property": "text_equals", "value": "Done"}}],
-    })
-    valid = json.dumps({
-        "objective": "Save", "explanation": "One reviewed click",
-        "actions": [{"kind": "ui.click", "automation_id": "SaveButton",
-                     "expected": {"automation_id": "StatusLabel",
-                                  "property": "text_equals", "value": "Done"}}],
-    })
-    provider = OllamaProvider("qwen2.5:3b")
-    fake = FakeClient([invalid, valid])
-    provider.client = fake
-    try:
-        plan = await provider.plan("Click SaveButton and verify StatusLabel", example_observation())
-        assert plan.actions[0].expected.automation_id == "StatusLabel"
-        assert len(fake.payloads) == 2
-        correction = fake.payloads[1]["messages"][-1]["content"]
-        assert "REJECTED before any action" in correction
-        assert "SaveButton" in correction and "StatusLabel" in correction
-        assert "InventedLabel" not in correction
-    finally:
-        await provider.close()
-
-
-@pytest.mark.asyncio
-async def test_hallucinated_action_target_replans_once_then_fails_closed():
-    invalid = json.dumps({
-        "objective": "Save", "explanation": "Action target not observed",
-        "actions": [{"kind": "ui.click", "automation_id": "InventedButton",
-                     "expected": {"automation_id": "StatusLabel",
-                                  "property": "text_equals", "value": "Done"}}],
-    })
-    provider = OllamaProvider("qwen2.5:3b")
-    fake = FakeClient([invalid, invalid])
-    provider.client = fake
-    try:
-        with pytest.raises(InferenceError, match="invented a UI selector"):
-            await provider.plan("Click SaveButton", example_observation())
-        assert len(fake.payloads) == 2
-    finally:
-        await provider.close()
-
-
-@pytest.mark.asyncio
-async def test_selector_retry_never_exposes_password_control_ids():
-    invalid = json.dumps({
-        "objective": "Save", "explanation": "Wrong verification target",
-        "actions": [{"kind": "ui.click", "automation_id": "SaveButton",
-                     "expected": {"automation_id": "PrivateControl",
-                                  "property": "exists"}}],
-    })
-    safe = json.dumps({
-        "objective": "Save", "explanation": "Safe verification",
-        "actions": [{"kind": "ui.click", "automation_id": "SaveButton",
-                     "expected": {"automation_id": "StatusLabel",
-                                  "property": "exists"}}],
-    })
-    observation = example_observation()
-    observation.elements.append(UIElement(
-        automation_id="PrivateControl", control_type="Edit", is_password=True,
-    ))
-    provider = OllamaProvider("local-model")
-    fake = FakeClient([invalid, safe])
-    provider.client = fake
-    try:
-        route = await provider.plan("Click SaveButton", observation)
-        assert route.actions[0].expected.automation_id == "StatusLabel"
-        assert "PrivateControl" not in fake.payloads[1]["messages"][-1]["content"]
-    finally:
-        await provider.close()
-
-
-@pytest.mark.asyncio
-async def test_qwen_json_generation_disables_thinking_and_uses_strict_retry():
-    malformed = '{"objective":'
-    valid = json.dumps({
-        "objective": "Save", "explanation": "Click the observed button",
-        "actions": [{"kind": "ui.click", "automation_id": "SaveButton",
-                     "expected": {"automation_id": "StatusLabel",
-                                  "property": "text_equals", "value": "Done"}}],
-    })
-    provider = OllamaProvider("qwen3:4b")
-    fake = FakeClient([malformed, valid])
-    provider.client = fake
-    try:
-        plan = await provider.plan("Click Save and verify Done", example_observation())
-        assert plan.actions[0].automation_id == "SaveButton"
-        assert len(fake.payloads) == 2
-        assert all(payload["think"] is False for payload in fake.payloads)
-        assert isinstance(fake.payloads[0]["format"], dict)
-        assert fake.payloads[0]["format"] == GeneratedPlan.model_json_schema()
-        assert fake.payloads[1]["format"] == GeneratedPlan.model_json_schema()
-        assert all(payload["stream"] is False for payload in fake.payloads)
     finally:
         await provider.close()
 
@@ -360,22 +233,22 @@ async def test_explicit_firefox_tab_close_is_reviewed_typed_plan_without_model()
 @pytest.mark.asyncio
 async def test_tab_close_intent_never_authorizes_other_apps_or_extra_instructions():
     provider = OllamaProvider("qwen3:4b")
-    fake = FakeClient(['not-json'] * 6)
+    fake = FakeClient(['not-json'] * 4)
     provider.client = fake
     try:
         notepad = Observation(
             executable="notepad.exe", process_id=2, window_title="Notepad",
-            elements=[],
+            elements=[UIElement(automation_id="Edit", control_type="Edit", name="Edit")],
         )
-        with pytest.raises(InferenceError, match="schema validation"):
+        with pytest.raises(InferenceError, match="did not follow the format"):
             await provider.plan("chiudi la scheda", notepad)
-        assert len(fake.payloads) == 3
+        assert len(fake.payloads) == 2
         firefox = notepad.model_copy(update={
             "executable": "firefox.exe", "window_title": "Example - Firefox",
         })
-        with pytest.raises(InferenceError, match="schema validation"):
+        with pytest.raises(InferenceError, match="did not follow the format"):
             await provider.plan("non chiudere la scheda", firefox)
-        assert len(fake.payloads) == 6
+        assert len(fake.payloads) == 4
     finally:
         await provider.close()
 

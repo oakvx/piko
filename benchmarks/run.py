@@ -48,11 +48,11 @@ class MockDesktop:
 
 
 class MockPlanner:
-    async def plan(self, objective, observation, scene_summary=None):
+    async def plan(self, objective, observation, scene_summary=None, *, done=None):
         return self._step(objective, observation)[0]
 
     async def plan_step(self, objective, observation, scene_summary=None, *,
-                        verified_steps, reason):
+                        verified_steps, reason, done=None):
         return self._step(objective, observation)
 
     @staticmethod

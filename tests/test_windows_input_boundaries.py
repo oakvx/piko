@@ -336,20 +336,19 @@ def test_hung_uia_property_lookup_cannot_type_after_emergency_cancel():
     bridge._keyboard = Keyboard()
     typed = []
 
-    class TargetInfo:
-        @property
-        def control_type(self):
-            bridge.emergency_release()
-            return "Edit"
-
     class TextInput:
-        element_info = TargetInfo()
+        kind = "Edit"
+
+        @property
+        def element(self):
+            bridge.emergency_release()
+            return UIElement(automation_id="Save", control_type="Edit", editable=True)
 
         def is_enabled(self):
             return True
 
-        def set_edit_text(self, value):
-            typed.append(value)
+        def write(self, text, append, type_keys):
+            typed.append(text)
 
     bridge._target = lambda *_args: TextInput()
     action = Action(
@@ -447,3 +446,79 @@ def test_teach_scoped_observation_preserves_authorized_foreground():
     assert actual.process_id == approved.process_id
     assert actual.process_started_at == approved.process_started_at
     assert actual.elements[0].automation_id == "Save"
+
+
+def test_dialog_of_the_reviewed_window_is_part_of_it_but_other_windows_are_not():
+    bridge = object.__new__(WindowsDesktop)
+    bridge._foreground = lambda: (303, 24, "demo.exe", "Save as")
+    owners = {303: 101}
+    bridge._is_owned_by = lambda hwnd, owner: owners.get(hwnd) == owner
+    assert bridge._assert_active(observation()) == 101
+    owners[303] = 999
+    with pytest.raises(DesktopUnavailable, match="changed"):
+        bridge._assert_active(observation())
+    # The same dialog in another process is refused before its owner is even asked.
+    owners[303] = 101
+    bridge._foreground = lambda: (303, 25, "demo.exe", "Save as")
+    with pytest.raises(DesktopUnavailable, match="changed"):
+        bridge._assert_active(observation())
+
+
+def test_enter_goes_to_the_field_that_was_filled():
+    bridge = object.__new__(WindowsDesktop)
+    bridge._native_dispatch_lock = threading.Lock()
+    bridge._foreground = lambda: (101, 24, "demo.exe", "Fixture")
+    order = []
+
+    class Field:
+        def focus(self):
+            order.append("focus")
+
+    class Keyboard:
+        def chord(self, keys, check_target):
+            check_target()
+            order.append(keys)
+
+    bridge._keyboard = Keyboard()
+    bridge._target = lambda automation_id, hwnd: order.append(automation_id) or Field()
+    bridge.execute_observed(Action(
+        kind="keyboard.hotkey", keys=["enter"], automation_id="Search",
+        expected=Expectation(automation_id="@window", property="changed")), observation())
+    assert order == ["Search", "focus", (0x0D,)]
+
+
+def test_twins_are_told_apart_and_a_changed_list_is_refused():
+    from piko.uia import identities
+
+    two = identities([("row", "Button", "Delete"), ("row", "Button", "Delete"),
+                      ("save", "Button", "Save"), ("", "Pane", "")])
+    three = identities([("row", "Button", "Delete")] * 3 + [("save", "Button", "Save")])
+    assert len(set(two[:2])) == 2 and two[2] == "save" and two[3] == ""
+    assert not set(two[:2]) & set(three[:3])
+    assert identities([("a", "Button", "Yes"), ("a", "Button", "No")]) == [
+        "name::Button::a::Yes", "name::Button::a::No"]
+    long = identities([("", "Hyperlink", "x" * 400), ("", "Hyperlink", "x" * 399 + "y")])
+    assert len(set(long)) == 2 and all(len(key) <= 128 for key in long)
+
+
+def test_picture_colours_and_blank_windows():
+    from piko.pixels import is_blank, rgb_from_bgra
+
+    assert rgb_from_bgra(bytes([1, 2, 3, 0, 4, 5, 6, 0])) == bytes([3, 2, 1, 6, 5, 4])
+    assert is_blank(bytes([9, 9, 9] * 4)) and not is_blank(bytes([9, 9, 9, 40, 9, 9]))
+
+
+def test_png_is_written_without_an_image_library():
+    import base64
+    import struct
+    import zlib
+    from piko.pixels import png_base64
+
+    rgb = bytes(range(18))
+    data = base64.b64decode(png_base64(rgb, (3, 2)))
+    assert data[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", data[16:24]) == (3, 2)
+    start = data.index(b"IDAT")
+    length = struct.unpack(">I", data[start - 4:start])[0]
+    assert zlib.decompress(data[start + 4:start + 4 + length]) == b"\0" + rgb[:9] + b"\0" + rgb[9:]
+    with pytest.raises(ValueError):
+        png_base64(rgb, (3, 3))

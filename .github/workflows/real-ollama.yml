@@ -10,6 +10,9 @@ on:
       - '.github/workflows/real-ollama.yml'
       - 'src/piko/ollama.py'
       - 'src/piko/setup.py'
+      - 'src/piko/planning.py'
+      - 'src/piko/uia.py'
+      - 'src/piko/windows.py'
       - 'src/piko/coach.py'
       - 'tests/test_onboarding_security.py'
       - 'tests/test_local_coach_setup.py'
@@ -32,7 +35,7 @@ jobs:
       OLLAMA_NO_CLOUD: '1'
       PIKO_REAL_OLLAMA: '1'
       PIKO_GUI_SMOKE: '1'
-      PIKO_OLLAMA_REASONING_MODEL: 'qwen3:4b'
+      PIKO_OLLAMA_REASONING_MODEL: 'qwen3:4b-instruct'
       PIKO_OLLAMA_VISION_MODEL: 'qwen3-vl:2b-instruct'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

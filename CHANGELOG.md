@@ -15,6 +15,21 @@
 
 **Verification:** Python tests pass in the authoring Linux environment; Windows packaging, GitHub Actions and real Ollama have not been executed here.
 
+## Unreleased — The app does what it is asked
+
+- Rewrite how a route is made. The model used to receive the raw list of controls and had to invent the proof of every step; with the recommended model on a 4-core processor that did not finish within the time limit once in ten everyday requests. It now picks from a short list of names and cannot answer with a control that is not there, and Piko itself decides what must change on the screen.
+- Read a window with one cached UI Automation request. Tell apart buttons that share a name, and support menus, tabs, checkboxes, dropdowns, links, text areas, message boxes that belong to the window, and Enter, Ctrl+S, Ctrl+F, Ctrl+T and Ctrl+Z.
+- Add to a page of text instead of replacing it.
+- When a menu, dialog or page must open first, do that part, look again and ask for a new approval.
+- Start Ollama when it is installed but not running, and use a model that is already there. The recommended model is now `qwen3:4b-instruct`, which does not think aloud first.
+- Fix **Demonstrate** and saved Skills, which could never start from the installed app: both needed the other program in front while you were clicking in Piko. You now choose the window, and Piko brings it forward.
+- Wait up to two minutes for the first start, when Windows unpacks and scans the engine.
+- Say every step, check and error in plain words. Approving is one button, which works only after the route has been on the screen for a moment.
+- Restore a minimized window before working in it. Flash the taskbar button when Piko needs you.
+- Remove Pillow, whose open vulnerability CVE-2026-137940 has no fixed version.
+
+**Verification:** see the pull request for the measurements. The new tests drive Notepad, Edge, WinForms and WPF windows on GitHub's hosted Windows. Nothing here has been checked on a physical Windows 10/11 computer.
+
 ## Unreleased — Brand, website and a new look for the Workfield
 
 - Add the Piko brand in `brand/`: guide, wordmark, icons, colours, type and the sculpted jelly mascot with a red button on its head. The typeface is Besley, and what you press or sign is drawn like the label on a honey jar. Everything is generated from `brand/tools/mark.mjs`.

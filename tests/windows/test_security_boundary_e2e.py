@@ -32,7 +32,7 @@ async def test_real_same_executable_foreground_switch_fails_with_sanitized_evide
     from piko.windows import WindowsDesktop
 
     class TrustedPlan:
-        async def plan(self, objective, observation, scene_summary=None):
+        async def plan(self, objective, observation, scene_summary=None, *, done=None):
             return Plan(
                 objective=objective,
                 explanation="Controlled button verification",

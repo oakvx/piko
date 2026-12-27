@@ -50,7 +50,8 @@ class Planner:
     async def close(self):
         pass
 
-    async def plan_step(self, objective, observation, scene_summary=None, *, verified_steps, reason):
+    async def plan_step(self, objective, observation, scene_summary=None, *, verified_steps, reason,
+                        done=None):
         self.reasons.append(reason)
         if self.wait is not None and reason != "initial":
             await self.wait.wait()

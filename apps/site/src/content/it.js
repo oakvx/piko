@@ -36,7 +36,7 @@ export default {
     again: 'Ricomincia',
     steps: [
       'Guarda la finestra che hai scelto, solo quella.',
-      'Prepara un elenco di azioni, dodici al massimo.',
+      'Prepara un elenco di azioni, ventiquattro al massimo.',
       'Te lo fa leggere e aspetta.',
       'Se approvi, le esegue una per volta.',
       'Poi rilegge la finestra: se il risultato non c’è, si ferma e te lo dice.',
@@ -75,13 +75,14 @@ export default {
       },
       ghost: {
         name: 'fagli premere un pulsante che non esiste',
-        real: 'Planner invented a UI selector',
-        plain: 'Il modello si è inventato un pulsante che nella finestra non c’è. Quel piano lo butto.',
+        real: 'I see no way to do this with what this window shows now.',
+        plain:
+          'Il modello può scegliere solo tra i pulsanti che nella finestra ci sono davvero. Se il tuo non c’è, non c’è nemmeno un elenco da approvare.',
       },
       already: {
         name: 'chiedigli una cosa già fatta',
-        real: 'Expected state already held before dispatch; no transition proven',
-        plain: 'Quando sono arrivato era già così, non posso dire di averlo fatto io.',
+        real: 'The window already shows what you asked for, so there is nothing to do.',
+        plain: 'Quando sono arrivato era già così: non tocco niente e non me ne prendo il merito.',
       },
       password: {
         name: 'mettigli davanti una password',

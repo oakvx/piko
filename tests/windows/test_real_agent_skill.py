@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class ControlledPlanner:
     """Trusted deterministic planning fixture; native desktop bridge is real."""
 
-    async def plan(self, objective, observation, scene_summary=None):
+    async def plan(self, objective, observation, scene_summary=None, *, done=None):
         from piko.contracts import Action, Expectation, Plan
 
         return Plan(

@@ -15,7 +15,7 @@ from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from piko.contracts import AccessProfile, Grant, Plan, SessionState
+from piko.contracts import AccessProfile, Grant, Observation, Plan, SessionState
 from piko.coach import LocalScreenCoach
 from piko.app_catalog import list_installed_apps, launch_installed_app
 from piko.window_picker import WindowClickPicker
@@ -83,9 +83,29 @@ class SkillImportRequest(BaseModel):
     archive_base64: str = Field(min_length=1, max_length=1_500_000)
 
 
-class SkillReviewRequest(BaseModel):
+class ChosenWindow(BaseModel):
+    """The window a person picked. Piko itself is in front while they pick it."""
+    window_handle: int | None = Field(default=None, ge=1)
+    process_id: int | None = Field(default=None, ge=1)
+    process_started_at: float | None = Field(default=None, ge=0)
+
+    def observation(self, executable: str) -> Observation | None:
+        if self.window_handle is None:
+            return None
+        if self.process_id is None or self.process_started_at is None:
+            raise ValueError("Choose the window again")
+        return Observation(window_title="", executable=executable.casefold(),
+                           process_id=self.process_id, window_handle=self.window_handle,
+                           process_started_at=self.process_started_at, elements=[])
+
+
+class SkillReviewRequest(ChosenWindow):
     authorize_foreground_app: bool
     parameters: dict[str, str] = Field(default_factory=dict, max_length=12)
+
+
+class TeachStartRequest(ChosenWindow, GrantRequest):
+    pass
 
 
 class SkillRevisionRequest(BaseModel):
@@ -168,7 +188,15 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
         return result
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        waking = None
+        if isinstance(inference, OllamaProvider):
+            # Never delay the window: Ollama starts while the app is already usable.
+            inference.revive = setup.wake
+            waking = asyncio.create_task(setup.wake())
         yield
+        if waking is not None:
+            waking.cancel()
+            await asyncio.gather(waking, return_exceptions=True)
         agent.emergency_stop()
         picker.cancel()
         await coach.stop()
@@ -235,6 +263,7 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
 
     @app.get("/setup", dependencies=[Depends(auth)])
     async def setup_status():
+        await setup.refresh()
         return setup.status()
 
     @app.post("/setup/install", dependencies=[Depends(auth)])
@@ -409,9 +438,10 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
         if any(not task.done() for task in running.values()):
             raise HTTPException(status_code=409, detail="Another session currently controls inputs")
         revision = request.route_revision if request else None
-        if session.adaptive and revision != session.route_revision:
+        if (session.adaptive or session.route_revision > 1 or revision is not None
+                ) and revision != session.route_revision:
             raise HTTPException(status_code=409, detail="Approve the current adaptive route revision")
-        running[sid] = asyncio.create_task(run_and_record(sid, revision if session.adaptive else None))
+        running[sid] = asyncio.create_task(run_and_record(sid, revision))
         return {"accepted": True, "session_id": sid}
 
     @app.post("/sessions/{sid}/pause", dependencies=[Depends(auth)])
@@ -520,7 +550,13 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
             # Bind only user-entered literal text/expectations. Never allow
             # a Skill parameter to select an executable, UIA target or hotkey.
             executable, plan = skills.prepare_plan(slug, request.parameters)
-            session = agent.create(plan.objective, executable)
+            chosen = request.observation(executable)
+            session = agent.create(
+                plan.objective, executable,
+                target_window_handle=chosen.window_handle if chosen else None,
+                target_process_id=chosen.process_id if chosen else None,
+                target_process_started_at=chosen.process_started_at if chosen else None,
+                allow_activate=chosen is not None)
             permissions.grant(Grant(executable=executable, profile=AccessProfile.LIMITED,
                                     session_id=session.id))
             prepared = await agent.prepare_from_plan(session.id, plan)
@@ -546,7 +582,8 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
     @app.post("/sessions/{sid}/save-skill", dependencies=[Depends(auth)])
     async def save_skill(sid: str, request: SkillRequest):
         session = find(sid)
-        if session.adaptive:
+        if session.adaptive or session.route_revision > 1 or session.route_continues:
+            # Only the last part would be saved, and it does not work on its own.
             raise HTTPException(status_code=409, detail="Adaptive route fragments cannot be exported as Skills")
         if not session.plan:
             raise HTTPException(status_code=409, detail="No reviewed plan to save")
@@ -562,7 +599,7 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
         return {"recording": teach.active_id is not None, "id": teach.active_id}
 
     @app.post("/teach/start", dependencies=[Depends(auth)])
-    async def teach_start(request: GrantRequest, seconds: int = 30):
+    async def teach_start(request: TeachStartRequest, seconds: int = 30):
         if coach.status()["active"]:
             raise HTTPException(status_code=409, detail="Stop visual coaching before Teach recording")
         if any(not task.done() for task in running.values()):
@@ -573,6 +610,7 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
                 request.executable, seconds,
                 authorize_capture=lambda: permissions.check_observe(
                     request.executable, request.session_id or "teach"),
+                window=request.observation(request.executable),
             )
             return {"id": identifier, "recording": True}
         except (ValueError, RuntimeError, PermissionError) as exc:
@@ -630,7 +668,8 @@ def create_app(*, token: str, reasoning_model: str, vision_model: str | None = N
             for action in request.plan.actions:
                 if action.automation_id and action.automation_id not in known:
                     raise ValueError("Corrected Skill action has an unobserved UI target")
-                if action.expected.automation_id not in known:
+                if (action.expected.automation_id not in known
+                        and action.expected.property != "changed"):
                     raise ValueError("Corrected Skill outcome has an unobserved UI target")
             if request.plan.actions[-1].expected.property == "exists":
                 raise ValueError("A pre-existing element cannot prove final task success")
