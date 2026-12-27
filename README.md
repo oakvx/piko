@@ -40,7 +40,7 @@ Cancel any time. Pause takes effect at the next action boundary.
 
 ## The app
 
-![The Workfield: a goal and a window on the left, a two-step route on a paper label in the middle with Approve and Reject, evidence on the right](docs/images/workfield.webp)
+![The Workfield: a goal and a window on the left, a three-step route on a paper label in the middle with Approve and Reject, evidence on the right](docs/images/workfield.webp)
 
 <p align="center"><sub>Example data, from the <a href="examples/testbench.ps1">test window</a> in this repository.</sub></p>
 

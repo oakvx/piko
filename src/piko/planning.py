@@ -357,6 +357,8 @@ def build_plan(objective: str, answer: WireAnswer, listing: Listing) -> Plan:
                     kind="keyboard.hotkey", keys=["enter"], timeout_seconds=10, automation_id=key,
                     expected=Expectation(automation_id="@window", property="changed")))
             continue
+        if step.do == "click" and element.state == "selected":
+            continue  # this tab or item is the one that is open already
         if step.do == "click":
             own = key if element.state in {"on", "off"} else "@window"
             actions.append(Action(kind="ui.click", automation_id=key, timeout_seconds=10,

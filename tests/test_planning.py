@@ -188,3 +188,11 @@ def test_controls_that_throw_away_are_offered_only_when_asked(goal, offered):
     for name in ("Discard", "Delete message", "Elimina"):
         listing = list_controls(goal, window(field(name, None, "Button"), field("Send", None, "Button")))
         assert (name in listing.controls) is offered and "Send" in listing.controls
+
+
+def test_a_tab_that_is_open_already_is_not_pressed_again():
+    tabs = window(field("Alarm", None, "TabItem", state="selected"), field("7:00", None, "CheckBox", state="off"))
+    both = route("turn it on", tabs, {"do": "click", "on": "7:00"}, {"do": "click", "on": "Alarm"})
+    assert [a.automation_id for a in both.actions] == ["7:00"]
+    with pytest.raises(PlanningError, match="already"):
+        route("go to the alarm", tabs, {"do": "click", "on": "Alarm"})
