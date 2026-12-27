@@ -84,7 +84,7 @@ class Program:
         assert found, [(e.control_type, e.name, e.automation_id) for e in self.controls().values()]
         return found[0]
 
-    def run(self, *answers):
+    def run(self, *answers, goal="Do it"):
         async def whole():
             provider = OllamaProvider("written")
             await provider.client.aclose()
@@ -92,7 +92,7 @@ class Program:
             permissions = PermissionManager()
             agent = Agent(self.desktop, provider, self.memory, permissions)
             session = agent.create(
-                "Do it", self.window["executable"],
+                goal, self.window["executable"],
                 target_window_handle=self.window["window_handle"],
                 target_process_id=self.window["process_id"],
                 target_process_started_at=self.window["process_started_at"],
@@ -162,7 +162,7 @@ def test_classic_window(program):
     assert now["Notes"].value.split() == "First line Second line".split()
     assert now["Lines"].value.split() == ["One", "Two"]
     assert now["Agree"].state == "on" and now["Status"].name == "Agreed: True"
-    done(window.run(([click("Remove (2)")], True)))
+    done(window.run(([click("Remove (2)")], True), goal="Remove row 2"))
     assert window.controls()["Status"].name == "Removed row 2"
 
 
