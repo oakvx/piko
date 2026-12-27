@@ -14,7 +14,7 @@ const CITY = /* glsl */ `
     float b = floor(p.x / wide), top = 0., here = 0.; vec3 c = vec3(0.);
     for (int i = -1; i <= 1; i++) {
       float n = b + float(i), h = h1(vec2(n, seed)), w = wide * (.34 + .2 * h1(vec2(n, seed + 3.))), x = p.x - (n + .5) * wide - (h - .5) * wide * .3;
-      float roof = low + tall * h * h, side = smoothstep(r, -r, abs(x) - w) * smoothstep(r, -r, p.y - roof);
+      float roof = low + tall * h * h, side = (1. - smoothstep(-r, r, abs(x) - w)) * (1. - smoothstep(-r, r, p.y - roof));
       here = max(here, side);
       vec2 g = vec2(x, p.y - roof) / gap, id = floor(g);
       vec3 lamp = mix(vec3(1., .66, .34), vec3(.80, .88, 1.), step(.74, h1(vec2(n, seed + 5.))));
@@ -24,7 +24,7 @@ const CITY = /* glsl */ `
         float t = h1(q * 1.7 + n * 13.1 + seed), on = step(t, lit * (.35 + 1.3 * h1(vec2(n, seed + 8.))));
         on *= t > .028 ? 1. : smoothstep(-.1, .1, sin(uTime * .13 + n * 5. + q.y)); // somebody goes to bed
         float d = length(vec2(x, p.y - roof) - o) / r;
-        c += lamp * on * smoothstep(1., .80, d) * (.35 + .65 * h1(q + n + 2.7));
+        c += lamp * on * (1. - smoothstep(.80, 1., d)) * (.35 + .65 * h1(q + n + 2.7));
       }
     }
     return vec4(c, here);
@@ -145,7 +145,7 @@ export function buildDust(count = 900) {
         vA = cone * uPower * (2.4 / (1. + d * d)) * (.35 + .65 * sin(uTime * (.5 + aSeed.y) + aSeed.z * 30.) * .5 + .3);
       }`,
       fragmentShader:
-        'varying float vA; void main() { float d = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(vec3(1., .82, .55) * vA * smoothstep(1., .1, d), 1.); }',
+        'varying float vA; void main() { float d = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(vec3(1., .82, .55) * vA * (1. - smoothstep(.1, 1., d)), 1.); }',
     }),
   );
   points.frustumCulled = false;

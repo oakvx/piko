@@ -155,6 +155,7 @@ export function jellyMaterial(u, { body = true, roughness = 0.16, steps = 14, sa
       .replace(
         '#include <transmission_fragment>',
         /* glsl */ `
+      material.transmissionAlpha=1.; // this chunk replaces the one that sets it
       { vec3 P=vWorldPosition, Vw=normalize(cameraPosition-P), Nw=transformNormalByInverseViewMatrix(normal,viewMatrix);
         vec3 R=refract(-Vw,Nw,1./${IOR}); mat3 B=mat3(uToBody); vec3 lp=(uToBody*vec4(P,1.)).xyz, lamp=(uToBody*vec4(uLampPos,1.)).xyz, rd=normalize(B*R);
         ${
@@ -164,7 +165,7 @@ export function jellyMaterial(u, { body = true, roughness = 0.16, steps = 14, sa
         }
         vec3 qw=P+R*len, ow=normalize(transpose(B)*od); float blur=uCloud+.10*len;
         // behind the jelly: rays that leave downwards land on the table, the others look into the room
-        float down=smoothstep(.10,-.22,ow.y), tt=max(min((uFloor-qw.y)/min(ow.y,-.02),7.),.02);
+        float down=1.-smoothstep(-.22,.10,ow.y), tt=max(min((uFloor-qw.y)/min(ow.y,-.02),7.),.02);
         vec4 nd=projectionMatrix*viewMatrix*vec4(qw+ow*tt,1.); vec2 sa=nd.xy/nd.w*.5+.5; nd=projectionMatrix*viewMatrix*vec4(qw+ow*2.4,1.); vec2 sb=nd.xy/nd.w*.5+.5;
         vec3 back=mix(getTransmissionSample(clamp(sb,.004,.996),blur,${IOR}).rgb,getTransmissionSample(clamp(sa,.004,.996),blur,${IOR}).rgb,down);
         // the lamp itself, seen through the lens the body makes
@@ -289,7 +290,7 @@ export class Caustics {
           THREE.ShaderChunk.lights_fragment_begin.replace(
             'getSpotLightInfo( spotLight, geometryPosition, directLight );',
             /* glsl */ `getSpotLightInfo( spotLight, geometryPosition, directLight );
-          if ( UNROLLED_LOOP_INDEX == 0 ) { float js=jellyShade(vW_); vec2 cu=(vW_.xz-uCenter)/uSpan+.5; vec3 cc=vec3(0.); if(vW_.y<.35&&all(greaterThan(cu,vec2(0.)))&&all(lessThan(cu,vec2(1.)))) cc=texture2D(uCaus,cu).rgb*.75+textureLod(uCaus,cu,2.5).rgb*.35; directLight.color*=js+cc+(1.-js)*exp(-uAbsorb*.9-uDense*.75)*.55; }`,
+          if ( UNROLLED_LOOP_INDEX == 0 ) { float js=jellyShade(vW_); vec2 cu=(vW_.xz-uCenter)/uSpan+.5; vec3 cc=vec3(0.); if(vW_.y<.35&&all(greaterThan(cu,vec2(0.)))&&all(lessThan(cu,vec2(1.)))) cc=min(texture2D(uCaus,cu).rgb*.75+textureLod(uCaus,cu,2.5).rgb*.35,vec3(40.)); directLight.color*=js+cc+(1.-js)*exp(-uAbsorb*.9-uDense*.75)*.55; }`,
           ),
         );
     };
