@@ -293,8 +293,16 @@ def _digits(text: str, listing: Listing) -> list[UIElement] | None:
     return [listing.keypad[character] for character in number]
 
 
-def invalid_reason(answer: WireAnswer, listing: Listing) -> str | None:
-    """Never repair an answer that points at something that was not offered."""
+def _numbers(text: str) -> set[str]:
+    return {re.sub(r"\D", "", number) for number in re.findall(r"\d+(?:[.,]\d+)*", text)}
+
+
+def invalid_reason(answer: WireAnswer, listing: Listing, whole_goal: str = "") -> str | None:
+    """Never repair an answer that points at something that was not offered.
+
+    whole_goal is given when these steps have to do all of it. A sum with a number
+    left out still ends in a result that looks right, so it is asked again.
+    """
     for step in answer.steps:
         if step.do == "press":
             if step.key not in KEYS:
@@ -306,6 +314,9 @@ def invalid_reason(answer: WireAnswer, listing: Listing) -> str | None:
                 return "asked the number pad for something that is not a number"
         elif step.do != "click" or step.on not in listing.controls:
             return "asked for a control that is not in the window"
+    typed = [step.text or "" for step in answer.steps if step.do == "type" and step.on == listing.keypad_name]
+    if typed and answer.finished and not _numbers(whole_goal) <= _numbers(" ".join(typed)):
+        return "left out a number of the goal"
     return None
 
 

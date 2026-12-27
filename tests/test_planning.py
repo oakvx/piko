@@ -196,3 +196,17 @@ def test_a_tab_that_is_open_already_is_not_pressed_again():
     assert [a.automation_id for a in both.actions] == ["7:00"]
     with pytest.raises(PlanningError, match="already"):
         route("go to the alarm", tabs, {"do": "click", "on": "Alarm"})
+
+
+def test_a_sum_without_one_of_its_numbers_is_asked_again():
+    pad = window(*(UIElement(automation_id=f"num{n}Button", name=str(n), control_type="Button") for n in range(10)),
+                 UIElement(automation_id="divideButton", name="Divide by", control_type="Button"),
+                 UIElement(automation_id="equalButton", name="Equals", control_type="Button"))
+    listing = list_controls("144 / 12", pad)
+
+    def answer(*numbers):
+        steps = [{"do": "type", "on": listing.keypad_name, "text": n} for n in numbers]
+        return WireAnswer(summary="ok", steps=[*steps, {"do": "click", "on": "Equals"}], finished=True)
+    assert "number" in invalid_reason(answer("12"), listing, "144 / 12")
+    assert invalid_reason(answer("144", "12"), listing, "144 / 12") is None
+    assert invalid_reason(answer("12"), listing) is None

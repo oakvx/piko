@@ -133,7 +133,7 @@ class OllamaProvider:
                         return answer
                 prompt_messages = [*messages, {"role": "user", "content":
                     f"Your last answer was refused: it {mistake}. Answer again, only with JSON, "
-                    "only with the numbers in the list. Keep it short."}]
+                    "only with names from the list. Keep it short."}]
             raise InferenceError(f"{model} {mistake}, twice. Nothing was done. "
                                  "Say it in a simpler way or choose a larger model in System.")
         finally:
@@ -205,7 +205,8 @@ class OllamaProvider:
             prompt(objective, observation, listing, done=done, one_step=one_step,
                    scene_summary=scene_summary),
             WireAnswer, wire=answer_schema(listing, max_steps=1 if one_step else 12),
-            reject=lambda candidate: invalid_reason(candidate, listing))
+            reject=lambda candidate: invalid_reason(
+                candidate, listing, "" if one_step or done else objective))
         try:
             return build_plan(objective, answer, listing)
         except ValidationError:
