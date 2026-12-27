@@ -49,8 +49,9 @@ export function body(lang) {
   };
   const row = (k, id, v = '') => `<div><dt>${esc(k)}</dt><dd${id ? ` id="${id}"` : ''}>${esc(v)}</dd></div>`;
   const troubles = esc(limits.try).replace(
-    /\{(\w+)\}/g,
-    (_, k) => `<button type="button" aria-pressed="false" data-trouble="${k}">${esc(limits.troubles[k].name)}</button>`,
+    /\{(\w+)\}([,.]?)/g, // the comma goes inside: a button is one block, and after a long one it would start its own line
+    (_, k, mark) =>
+      `<button type="button" aria-pressed="false" data-trouble="${k}">${esc(limits.troubles[k].name)}${mark && `<span class="mark" aria-hidden="true">${mark}</span>`}</button>`,
   );
   return `
   <a class="skip" href="#content">${esc(ui.skip)}</a>
