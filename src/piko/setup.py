@@ -114,7 +114,9 @@ def hardware_profile() -> dict:
         pass
     free_gb = round(shutil.disk_usage(Path.home()).free / (1024 ** 3), 1)
     # Conservative CPU defaults for machines whose GPU VRAM cannot be verified.
-    if ram_gb < 8 or free_gb < 8:
+    # A computer sold with 8 GB reports a little less. The 1.5B model makes twice the
+    # mistakes, so it is only for computers that cannot hold the 4B one.
+    if ram_gb < 7 or free_gb < 8:
         reasoning = "qwen2.5:1.5b"
         vision = None
     elif ram_gb >= 16 and gpu_vram_gb is not None and gpu_vram_gb >= 8:
@@ -130,9 +132,9 @@ def hardware_profile() -> dict:
         "vision_optional": True,
         "estimate_download_gb": round(sum(MODELS[m][1] for m in
                                           [reasoning, vision] if m), 1),
-        "note": ("GPU capability unknown; conservatively selected a CPU-capable model."
+        "note": ("I found no NVIDIA card, so I chose a model that also runs on the processor."
                  if gpu_vram_gb is None else
-                 "Recommendation based on local RAM, NVIDIA VRAM and disk space."),
+                 "Chosen for your memory, graphics card and free disk space."),
     }
 
 

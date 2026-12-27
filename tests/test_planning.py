@@ -169,3 +169,22 @@ def test_a_page_of_text_that_windows_calls_a_field_is_never_replaced():
         action = route("add bye", window(element),
                        {"do": "type", "on": "Text Editor", "text": "bye"}).actions[0]
         assert action.mode == "append"
+
+
+def test_a_click_on_the_field_just_filled_means_enter_only_in_a_search_field():
+    fields = window(UIElement(automation_id="q", name="Search mail", control_type="Edit", value=""),
+                    UIElement(automation_id="n", name="Name", control_type="Edit", value=""))
+    plan = route("find it", fields, {"do": "type", "on": "Search mail", "text": "invoice"},
+                 {"do": "click", "on": "Search mail"}, {"do": "type", "on": "Name", "text": "Anna"},
+                 {"do": "click", "on": "Name"})
+    assert [(a.kind.value, a.automation_id) for a in plan.actions] == [
+        ("ui.set_text", "q"), ("keyboard.hotkey", "q"), ("ui.set_text", "n")]
+
+
+@pytest.mark.parametrize(("goal", "offered"), [
+    ("write to Anna, do not send it", False), ("open the last message", False),
+    ("discard this draft", True), ("butta via la bozza", True), ("elimina il messaggio", True)])
+def test_controls_that_throw_away_are_offered_only_when_asked(goal, offered):
+    for name in ("Discard", "Delete message", "Elimina"):
+        listing = list_controls(goal, window(field(name, None, "Button"), field("Send", None, "Button")))
+        assert (name in listing.controls) is offered and "Send" in listing.controls
