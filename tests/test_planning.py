@@ -159,3 +159,13 @@ def test_a_closed_menu_ends_the_part_that_can_be_planned():
     plan = route("save", menu, {"do": "click", "on": "File"}, {"do": "click", "on": "File"},
                  {"do": "click", "on": "Save"})
     assert [a.automation_id for a in plan.actions] == ["File"] and plan.continues
+
+
+def test_a_page_of_text_that_windows_calls_a_field_is_never_replaced():
+    for element in (UIElement(automation_id="15", name="Text Editor", control_type="Edit",
+                              value="Dear Anna", editable=True, multiline=True),
+                    UIElement(automation_id="15", name="Text Editor", control_type="Edit",
+                              value="Dear Anna\r\nhello", editable=True)):
+        action = route("add bye", window(element),
+                       {"do": "type", "on": "Text Editor", "text": "bye"}).actions[0]
+        assert action.mode == "append"

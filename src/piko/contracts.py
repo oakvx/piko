@@ -110,6 +110,8 @@ class UIElement(StrictModel):
     clickable: bool | None = None
     # "on", "off", "selected", "open" or "closed", when the control has a state.
     state: str | None = None
+    # A place for many lines: Piko adds to it, and never replaces what is there.
+    multiline: bool = False
     # Screen coordinates from Windows UI Automation, not model-generated targets.
     bounds: tuple[int, int, int, int] | None = None
 

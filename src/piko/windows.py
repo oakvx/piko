@@ -40,6 +40,8 @@ def _user32():
     api.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
     api.IsWindow.argtypes = [wintypes.HWND]
     api.IsWindow.restype = wintypes.BOOL
+    api.GetLastActivePopup.argtypes = [wintypes.HWND]
+    api.GetLastActivePopup.restype = wintypes.HWND
     return api
 
 class DesktopUnavailable(RuntimeError):
@@ -341,12 +343,17 @@ class WindowsDesktop:
             raise DesktopUnavailable("No reviewed Windows target to activate")
         self._assert_window(expected.window_handle, expected.executable,
                             expected.process_id, expected.process_started_at)
-        if self._foreground()[0] == expected.window_handle:
+        # A dialog that is already open keeps the front: its buttons ignore a click
+        # while the window underneath is the active one.
+        if self.is_window_foreground(expected.window_handle):
             return
         user32 = _user32()
         if user32.IsIconic(expected.window_handle):
             user32.ShowWindow(expected.window_handle, 9)  # SW_RESTORE
-        user32.SetForegroundWindow(expected.window_handle)
+        dialog = int(user32.GetLastActivePopup(expected.window_handle) or 0)
+        user32.SetForegroundWindow(
+            dialog if dialog and self._is_owned_by(dialog, expected.window_handle)
+            and user32.IsWindowVisible(dialog) else expected.window_handle)
         try:
             # Windows changes the front window a moment after it accepts the request.
             for attempt in range(20):

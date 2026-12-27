@@ -79,7 +79,8 @@ class Program:
         return {e.automation_id: e for e in seen.elements}
 
     def named(self, name):
-        found = [e for e in self.controls().values() if e.name == name]
+        found = sorted((e for e in self.controls().values() if e.name == name),
+                       key=lambda e: not e.editable)
         assert found, [(e.control_type, e.name, e.automation_id) for e in self.controls().values()]
         return found[0]
 
@@ -146,6 +147,7 @@ def test_notepad_writes_after_what_is_there_and_saves(program, tmp_path):
     note.write_text("First line\n", encoding="utf-8")
     notepad = program(["notepad.exe", str(note)], "piko note")
     area = next(e for e in notepad.controls().values() if e.editable)
+    assert area.multiline and "First line" in area.value
     done(notepad.run(([write(area.name, "Perché no? Città, 10 €")], True)))
     done(notepad.run(([{"do": "press", "key": "ctrl+s"}], True)))
     saved = note.read_text(encoding="utf-8")
@@ -197,6 +199,7 @@ def test_a_page_in_the_browser(program, tmp_path):
     page = tmp_path / "page.html"
     page.write_text("""<!doctype html><title>Piko page</title><h1>Shop</h1>
       <label>Product <input id=q></label>
+      <label>Note <textarea>Leave it here</textarea></label>
       <label><input type=checkbox id=fast> Fast delivery</label>
       <button onclick="out.textContent='You ordered '+q.value+(fast.checked?' fast':'')">Order</button>
       <a href="#more" onclick="document.title='Piko more'">More</a><p id=out role=status>Nothing yet</p>""",
@@ -208,7 +211,9 @@ def test_a_page_in_the_browser(program, tmp_path):
         if any(e.name == "Order" for e in browser.controls().values()):
             break
         time.sleep(0.5)
-    assert browser.named("Product").editable
-    done(browser.run(([write("Product", "honey"), click("Fast delivery"), click("Order")], True)))
+    assert browser.named("Product").editable and browser.named("Note").multiline
+    done(browser.run(([write("Product", "honey"), write("Note", "Ring twice"),
+                       click("Fast delivery"), click("Order")], True)))
+    assert browser.named("Note").value.split() == "Leave it here Ring twice".split()
     assert any("You ordered honey fast" in (e.name or "") for e in browser.controls().values())
     done(browser.run(([click("More")], True)))

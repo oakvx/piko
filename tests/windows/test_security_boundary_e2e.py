@@ -124,7 +124,7 @@ async def test_real_same_executable_foreground_switch_fails_with_sanitized_evide
         assert len(refusals) == 1
         assert refusals[0]["payload"] == {
             "action": "ui.click", "index": 0,
-            "phase": "preflight", "reason": "RuntimeError",
+            "phase": "preflight", "reason": "RuntimeError", "revision": 1,
         }
         assert not any(event["type"] in {"action.executed", "action.verified"}
                        for event in events)

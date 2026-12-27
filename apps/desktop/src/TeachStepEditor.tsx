@@ -1,7 +1,14 @@
 import { useMemo } from 'react';
 import type { Action, Plan, TeachAnalysis } from './types';
+import { controlName } from './words';
 
 type Target = TeachAnalysis['observed_targets'][number];
+type Proof = 'changed' | 'text_contains' | 'enabled';
+
+const PARAMETER = /^\{\{([a-z][a-z0-9_]{0,31})\}\}$/;
+const WINDOW_ANSWERS: Action['expected'] = { automation_id: '@window', property: 'changed', value: null };
+const PRESSED = new Set(['Button', 'CheckBox', 'RadioButton', 'TabItem', 'MenuItem', 'SplitButton', 'Hyperlink']);
+const WRITTEN = new Set(['Edit', 'ComboBox', 'Document']);
 
 function parsePlan(text: string): Plan | null {
   try {
@@ -28,127 +35,96 @@ export default function TeachStepEditor({
     change(next);
     onChange(JSON.stringify(next, null, 2));
   };
-  const first = (type: string) => targets.find(item => item.control_type === type)?.automation_id;
+  const usable = (kind: Action['kind']) => targets.filter(item => (kind === 'ui.set_text' ? WRITTEN : PRESSED).has(item.control_type));
+  const choices = (items: Target[], current: string | null) => <>
+    {!current && <option value="">Choose…</option>}
+    {current && !items.some(item => item.automation_id === current) && <option value={current}>{controlName(current)}</option>}
+    {items.map(item => <option key={item.automation_id} value={item.automation_id}>{controlName(item.automation_id)}</option>)}
+  </>;
+  const readBack = (id: string, text: string): Action['expected'] => ({ automation_id: id, property: 'text_equals', value: text });
   const addStep = (kind: Action['kind']) => {
-    if (!plan || plan.actions.length >= 12) return;
-    const target = kind === 'ui.set_text' ? first('Edit') : first('Button');
-    const status = first('Text') ?? first('Static') ?? target;
-    const text = kind === 'ui.set_text' ? '{{value}}' : null;
+    const id = usable(kind)[0]?.automation_id ?? '';
+    const text = kind === 'ui.set_text' ? '' : null;
     edit(next => next.actions.push({
-      kind,
-      automation_id: target ?? '',
-      text,
-      keys: [],
-      timeout_seconds: 5,
-      expected: {
-        automation_id: kind === 'ui.set_text' ? (target ?? '') : (status ?? ''),
-        property: 'text_equals',
-        value: text ?? 'REPLACE_WITH_OBSERVED_OUTCOME',
-      },
+      kind, automation_id: id, text, keys: [], timeout_seconds: 5,
+      expected: text === null ? { ...WINDOW_ANSWERS } : readBack(id, text),
     }));
   };
 
   if (!plan) {
-    return <p className="inline-error">Invalid procedure JSON. Restore a valid plan in Advanced JSON to use the guided editor.</p>;
+    return <p className="inline-error">This is not valid JSON any more. Correct it below to go on.</p>;
   }
   return (
-    <div className="step-editor" role="group" aria-label="Guided Teach correction">
-      <datalist id="teach-reviewed-uia-targets">
-        {targets.map(target => <option key={target.automation_id} value={target.automation_id} label={target.control_type} />)}
-      </datalist>
-      <label htmlFor="teach-reviewed-objective">What should this Skill achieve?</label>
-      <input id="teach-reviewed-objective" maxLength={500} value={plan.objective}
-        onChange={event => edit(next => { next.objective = event.target.value; })} required />
-      <label htmlFor="teach-reviewed-explanation">Explain what you demonstrated</label>
-      <textarea id="teach-reviewed-explanation" rows={2} maxLength={2000} value={plan.explanation}
-        onChange={event => edit(next => { next.explanation = event.target.value; })} required />
-      <p className="note">Only UIA selectors actually seen during your authorized recording are accepted. No password characters were recorded. You must supply expected outcomes yourself.</p>
+    <div className="step-editor" role="group" aria-label="The steps">
       {plan.actions.map((step, index) => {
-        const parameter = step.text?.match(/^\{\{([a-z][a-z0-9_]{0,31})\}\}$/)?.[1] ?? '';
+        const writes = step.kind === 'ui.set_text';
+        const parameter = step.text?.match(PARAMETER)?.[1];
+        const proof = step.expected.property as Proof;
+        const setText = (text: string) => edit(next => {
+          const action = next.actions[index];
+          action.text = text;
+          action.expected = readBack(action.automation_id ?? '', text);
+        });
         return <fieldset className="step" key={index}>
           <legend>Step {index + 1}</legend>
-          <label htmlFor={`teach-kind-${index}`}>Action</label>
-          <select id={`teach-kind-${index}`} value={step.kind}
-            onChange={event => {
-              const kind = event.target.value as Action['kind'];
-              edit(next => {
-                next.actions[index].kind = kind;
-                next.actions[index].text = kind === 'ui.set_text' ? '{{value}}' : null;
-                next.actions[index].keys = [];
-                next.actions[index].expected.value = kind === 'ui.set_text' ? '{{value}}' : 'REPLACE_WITH_OBSERVED_OUTCOME';
-              });
-            }}>
-            <option value="ui.click">Select UI control</option>
-            <option value="ui.set_text">Enter reviewed text</option>
-          </select>
-          <label htmlFor={`teach-target-${index}`}>UI Automation target (observed)</label>
-          <input id={`teach-target-${index}`} list="teach-reviewed-uia-targets" value={step.automation_id ?? ''}
+          <label htmlFor={`teach-target-${index}`}>{writes ? 'Write in' : 'Press'}</label>
+          <select id={`teach-target-${index}`} value={step.automation_id ?? ''} required
             onChange={event => edit(next => {
-              const current = next.actions[index];
-              if (current.expected.automation_id === current.automation_id) {
-                current.expected.automation_id = event.target.value;
-              }
-              current.automation_id = event.target.value;
-            })} required />
-          {step.kind === 'ui.set_text' && <>
-            <label htmlFor={`teach-parameter-${index}`}>Reusable parameter name (letters, numbers, underscore)</label>
-            <input id={`teach-parameter-${index}`} value={parameter}
-              placeholder="person" pattern="[a-z][a-z0-9_]{0,31}" maxLength={32}
-              onChange={event => {
-                const name = event.target.value;
-                if (name && !/^[a-z][a-z0-9_]{0,31}$/.test(name)) return;
-                edit(next => {
-                  const action = next.actions[index];
-                  const previous = action.text;
-                  action.text = name ? `{{${name}}}` : '';
-                  if (action.expected.value === previous) {
-                    action.expected.value = action.text;
-                  }
-                });
-              }} />
-            <label htmlFor={`teach-text-${index}`}>Text or a literal {'{{parameter}}'} placeholder</label>
-            <input id={`teach-text-${index}`} value={step.text ?? ''} autoComplete="off" maxLength={2000}
-              onChange={event => edit(next => { next.actions[index].text = event.target.value; })} required />
-          </>}
-          <label htmlFor={`teach-verify-target-${index}`}>Independent expected outcome selector</label>
-          <input id={`teach-verify-target-${index}`} list="teach-reviewed-uia-targets"
-            value={step.expected.automation_id}
-            onChange={event => edit(next => { next.actions[index].expected.automation_id = event.target.value; })} required />
-          <label htmlFor={`teach-verify-property-${index}`}>Expected observable property</label>
-          <select id={`teach-verify-property-${index}`} value={step.expected.property}
-            onChange={event => edit(next => {
-              const expected = next.actions[index].expected;
-              expected.property = event.target.value as typeof expected.property;
-              expected.value = expected.property === 'exists' ? null :
-                expected.property === 'enabled' ? true : 'REPLACE_WITH_OBSERVED_OUTCOME';
-            })}>
-            <option value="text_equals">Exact text</option>
-            <option value="text_contains">Text contains</option>
-            <option value="enabled">Enabled state</option>
-            <option value="exists">Exists (not sufficient as a final outcome)</option>
-          </select>
-          {step.expected.property === 'enabled' ?
-            <select aria-label={`Expected enabled state for step ${index + 1}`}
-              value={String(step.expected.value)}
+              const action = next.actions[index];
+              if (writes) action.expected.automation_id = event.target.value;
+              action.automation_id = event.target.value;
+            })}>{choices(usable(step.kind), step.automation_id)}</select>
+          {writes ? <>
+            <label className="consent"><input type="checkbox" checked={parameter !== undefined}
+              onChange={event => setText(event.target.checked ? `{{text_${index + 1}}}` : '')} />
+              <span>Ask me what to write every time</span></label>
+            {parameter !== undefined ? <>
+              <label htmlFor={`teach-parameter-${index}`}>What I call it when I ask, for example city</label>
+              <input id={`teach-parameter-${index}`} value={parameter} maxLength={32} autoComplete="off"
+                onChange={event => {
+                  const name = event.target.value.toLowerCase().replaceAll(/[^a-z0-9_]+/g, '_');
+                  if (/^[a-z]/.test(name)) setText(`{{${name}}}`);
+                }} required />
+            </> : <>
+              <label htmlFor={`teach-text-${index}`}>What to write</label>
+              <input id={`teach-text-${index}`} value={step.text ?? ''} autoComplete="off" maxLength={1000}
+                onChange={event => setText(event.target.value)} required />
+            </>}
+          </> : <>
+            <label htmlFor={`teach-proof-${index}`}>It worked when</label>
+            <select id={`teach-proof-${index}`} value={proof}
               onChange={event => edit(next => {
-                next.actions[index].expected.value = event.target.value === 'true';
+                const chosen = event.target.value as Proof;
+                const place = targets.find(item => item.control_type === 'Text') ?? targets[0];
+                next.actions[index].expected = chosen === 'changed' ? { ...WINDOW_ANSWERS } : {
+                  automation_id: place?.automation_id ?? '', property: chosen, value: chosen === 'enabled' ? true : '',
+                };
               })}>
-              <option value="true">Enabled</option><option value="false">Disabled</option>
-            </select> :
-            step.expected.property !== 'exists' &&
-            <label htmlFor={`teach-outcome-${index}`}>Expected result, optionally with {'{{parameter}}'}</label>}
-          {step.expected.property !== 'enabled' && step.expected.property !== 'exists' &&
-            <input id={`teach-outcome-${index}`} maxLength={2000}
-              value={typeof step.expected.value === 'string' ? step.expected.value : ''}
-              onChange={event => edit(next => { next.actions[index].expected.value = event.target.value; })} required />}
-          <button type="button" className="link-button" onClick={() => edit(next => { next.actions.splice(index, 1); })}>Remove step</button>
+              <option value="changed">something in the window changes</option>
+              <option value="text_contains">a text appears</option>
+              <option value="enabled">something can be used</option>
+              {!['changed', 'text_contains', 'enabled'].includes(proof) && <option value={proof}>as written in the JSON</option>}
+            </select>
+            {(proof === 'text_contains' || proof === 'enabled') && <>
+              <label htmlFor={`teach-proof-target-${index}`}>{proof === 'enabled' ? 'What can be used' : 'Where it appears'}</label>
+              <select id={`teach-proof-target-${index}`} value={step.expected.automation_id} required
+                onChange={event => edit(next => { next.actions[index].expected.automation_id = event.target.value; })}>
+                {choices(targets, step.expected.automation_id)}</select>
+            </>}
+            {proof === 'text_contains' && <>
+              <label htmlFor={`teach-outcome-${index}`}>The text</label>
+              <input id={`teach-outcome-${index}`} maxLength={1000} value={String(step.expected.value ?? '')} autoComplete="off"
+                onChange={event => edit(next => { next.actions[index].expected.value = event.target.value; })} required />
+            </>}
+          </>}
+          <button type="button" className="link-button" onClick={() => edit(next => { next.actions.splice(index, 1); })}>Take this step out</button>
         </fieldset>;
       })}
       <div className="buttons">
-        <button type="button" className="quiet-button" disabled={plan.actions.length >= 12}
-          onClick={() => addStep('ui.click')}>Add selection</button>
-        <button type="button" className="quiet-button" disabled={plan.actions.length >= 12}
-          onClick={() => addStep('ui.set_text')}>Add parameterized text entry</button>
+        <button type="button" className="quiet-button" disabled={plan.actions.length >= 24 || !usable('ui.click').length}
+          onClick={() => addStep('ui.click')}>Add a press</button>
+        <button type="button" className="quiet-button" disabled={plan.actions.length >= 24 || !usable('ui.set_text').length}
+          onClick={() => addStep('ui.set_text')}>Add a text</button>
       </div>
     </div>
   );
